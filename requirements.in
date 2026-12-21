@@ -1,0 +1,5 @@
+fastapi>=0.141,<0.142
+uvicorn>=0.32,<1
+argon2-cffi>=23.1
+pyyaml>=6
+email-validator>=2.2

@@ -1,0 +1,21 @@
+{
+  "library": {
+    "title": "智能体技能库",
+    "subtitle": "本机构可用的智能体技能",
+    "searchPlaceholder": "搜索技能名称、描述或标识",
+    "viewList": "列表",
+    "viewGrid": "网格",
+    "loading": "加载技能库…",
+    "loadFailed": "技能库加载失败，请刷新重试。",
+    "noMatch": "没有匹配的技能，试试调整搜索或筛选条件。",
+    "categoryFilterLabel": "分类筛选",
+    "allCategories": "全部分类",
+    "docMetadataTitle": "技能元数据",
+    "docLoading": "加载说明…",
+    "docFailed": "说明加载失败。"
+  },
+  "submit": {
+    "packageLabel": "技能包（.zip）",
+    "packagePickerHint": "点击选择技能包 zip 文件（≤{{max}}MB）"
+  }
+}

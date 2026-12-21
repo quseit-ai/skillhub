@@ -1,0 +1,17 @@
+{
+  "login": {
+    "title": "登录",
+    "emailLabel": "邮箱",
+    "emailPlaceholder": "you@company.com",
+    "passwordLabel": "密码",
+    "submit": "登录",
+    "pending": "登录中…",
+    "heroTitleLine1": "机构 AI 技能库",
+    "heroTitleLine2": "",
+    "heroDesc": "在团队内分享、审核和使用技能。",
+    "heroBullet1": "按分类和关键词查找技能",
+    "heroBullet2": "提交新版本，跟踪审核进度",
+    "heroBullet3": "查阅使用说明，下载已发布的技能包",
+    "subtitle": "使用管理员分配的邮箱和密码登录。"
+  }
+}

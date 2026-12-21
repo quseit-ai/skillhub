@@ -1,0 +1,21 @@
+{
+  "title": "{{org}}的技能库",
+  "titleFallback": "技能库",
+  "subtitle": "以下是本机构已发布的技能。",
+  "signIn": "登录",
+  "searchPlaceholder": "搜索技能名称或描述",
+  "searchLabel": "搜索技能",
+  "allCategories": "全部分类",
+  "categoryFilterLabel": "分类筛选",
+  "loading": "加载技能…",
+  "loadFailed": "技能加载失败，请刷新重试。",
+  "loadFailedRateLimited": "访问过于频繁，请稍后再试。",
+  "noMatch": "没有匹配的技能，试试调整搜索或分类。",
+  "emptyTitle": "暂无公开展示的技能",
+  "emptyDesc": "本机构还没有发布技能。技能通过审核发布后会出现在这里。",
+  "noDescription": "暂无描述。",
+  "categoryLabel": "分类",
+  "versionLabel": "版本",
+  "updatedLabel": "最近更新",
+  "updatedAt": "更新于 {{date}}"
+}

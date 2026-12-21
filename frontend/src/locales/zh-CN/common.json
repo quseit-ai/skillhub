@@ -1,0 +1,23 @@
+{
+  "category": {
+    "legal": "法务",
+    "finance": "财务",
+    "education": "教育",
+    "office": "办公",
+    "general": "通用",
+    "uncategorized": "未分类"
+  },
+  "categoryGlyph": {
+    "legal": "法",
+    "finance": "财",
+    "education": "教",
+    "office": "办",
+    "general": "通",
+    "uncategorized": "·"
+  },
+  "actions": {
+    "close": "关闭",
+    "viewDetail": "查看详情",
+    "reselect": "重新选择"
+  }
+}
