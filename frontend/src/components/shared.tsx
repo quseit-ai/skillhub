@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { createContext, useContext } from 'react';
 import type { User } from '@/api';
+import { cn } from '@/lib/utils';
 
 export const Session = createContext<User | null>(null);
 export function useUser() {
@@ -16,7 +17,7 @@ export function BrandMark({
   className?: string;
 }) {
   return (
-    <Link to="/" className={'inline-flex items-center gap-2 text-lg font-bold ' + className}>
+    <Link to="/" className={cn('inline-flex items-center gap-2 text-lg font-bold', className)}>
       <img width={size} height={size} src="/favicon.svg" alt="" />
       SkillHub
     </Link>
