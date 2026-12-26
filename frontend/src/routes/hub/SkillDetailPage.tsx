@@ -42,7 +42,9 @@ export function SkillDetailPage() {
         <div className="mx-auto flex h-14 w-full max-w-[1180px] items-center justify-between gap-4 px-4 sm:px-6">
           <BrandMark size={28} />
           <Button asChild variant="outline" size="sm">
-            <Link to="/login">{t('signIn')}</Link>
+            <Link to={detail?.content_available ? '/console/skills' : '/login'}>
+              {detail?.content_available ? t('enterConsole') : t('signIn')}
+            </Link>
           </Button>
         </div>
       </header>
@@ -80,6 +82,7 @@ function DetailContent({
   meta: (key: string | null | undefined) => { label: string };
 }) {
   const { t } = useTranslation(['hub', 'common']);
+  const files = detail.files ?? [];
   return (
     <>
       <header className="mt-5 flex flex-col gap-5 border-b pb-6 sm:flex-row sm:items-start">
@@ -105,32 +108,52 @@ function DetailContent({
         </div>
       </header>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_260px]">
-        <section className="min-w-0 rounded-xl border bg-card p-5 sm:p-6">
-          <h2 className="mb-4 text-sm font-bold text-foreground">{t('detailSectionTitle')}</h2>
-          <SkillDoc content={detail.skill_md} />
-        </section>
-        <aside className="h-fit rounded-xl border bg-card p-5">
-          <h2 className="flex items-center gap-1.5 text-sm font-bold text-foreground">
-            <FileText className="size-4" />
-            {t('filesTitle')}
-          </h2>
-          {detail.files.length === 0 ? (
-            <p className="mt-3 text-xs text-muted-foreground">{t('filesEmpty')}</p>
-          ) : (
-            <ul className="mt-3 grid gap-2">
-              {detail.files.map((file) => (
-                <li
-                  key={file.path}
-                  className="flex items-start justify-between gap-2 text-xs text-muted-foreground"
-                >
-                  <span className="min-w-0 break-all font-mono">{file.path}</span>
-                  <span className="shrink-0 tabular-nums">{formatSize(file.size)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </aside>
+      <div
+        className={
+          detail.content_available
+            ? 'mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_260px]'
+            : 'mt-6'
+        }
+      >
+        {detail.content_available ? (
+          <section className="min-w-0 rounded-xl border bg-card p-5 sm:p-6">
+            <h2 className="mb-4 text-sm font-bold text-foreground">
+              {t('detailSectionTitle')}
+            </h2>
+            <SkillDoc content={detail.skill_md ?? ''} />
+          </section>
+        ) : (
+          <section className="rounded-xl border border-dashed bg-card p-6 text-center sm:p-10">
+            <h2 className="text-sm font-bold text-foreground">{t('detailLockedTitle')}</h2>
+            <p className="mt-2 text-sm text-muted-foreground">{t('detailLockedDesc')}</p>
+            <Button asChild size="sm" className="mt-4">
+              <Link to="/login">{t('signIn')}</Link>
+            </Button>
+          </section>
+        )}
+        {detail.content_available && (
+          <aside className="h-fit rounded-xl border bg-card p-5">
+            <h2 className="flex items-center gap-1.5 text-sm font-bold text-foreground">
+              <FileText className="size-4" />
+              {t('filesTitle')}
+            </h2>
+            {files.length === 0 ? (
+              <p className="mt-3 text-xs text-muted-foreground">{t('filesEmpty')}</p>
+            ) : (
+              <ul className="mt-3 grid gap-2">
+                {files.map((file) => (
+                  <li
+                    key={file.path}
+                    className="flex items-start justify-between gap-2 text-xs text-muted-foreground"
+                  >
+                    <span className="min-w-0 break-all font-mono">{file.path}</span>
+                    <span className="shrink-0 tabular-nums">{formatSize(file.size)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </aside>
+        )}
       </div>
     </>
   );

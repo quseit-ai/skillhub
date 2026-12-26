@@ -74,6 +74,8 @@ if web.is_dir():
     @app.get("/login")
     @app.get("/register")
     @app.get("/hub")
+    @app.get("/skills/{slug}")
+    @app.get("/plugins/{slug}")
     @app.get("/console/{page}")
     def spa():
         return FileResponse(web / "index.html")

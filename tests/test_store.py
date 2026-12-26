@@ -4,6 +4,7 @@ import json
 import tarfile
 from contextlib import closing
 from io import BytesIO
+from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
@@ -48,6 +49,17 @@ def test_console_redirect():
         response = client.get(url, follow_redirects=False)
         assert response.is_redirect
         assert response.headers["location"] == "/console/skills"
+
+
+def test_spa_detail_routes():
+    index = Path(__file__).resolve().parents[1] / "frontend" / "dist" / "index.html"
+    if not index.is_file():
+        pytest.skip("frontend build not available")
+    client = TestClient(app)
+    for url in ("/skills/demo", "/plugins/demo"):
+        response = client.get(url)
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/html")
 
 
 def test_complete_manifest_on_submit_and_upgrade(clients):
@@ -156,8 +168,14 @@ def test_hub_visibility_settings(clients):
     assert {item["kind"] for item in public["items"]} == {"SKILL", "PLUGIN"}
     detail = guest.get(API + "/hub/public/demo")
     assert detail.status_code == 200
-    assert detail.json()["slug"] == "demo" and "# Private" in detail.json()["skill_md"]
-    assert detail.json()["files"]
+    assert detail.json()["slug"] == "demo"
+    assert detail.json()["content_available"] is False
+    assert "skill_md" not in detail.json() and "files" not in detail.json()
+    private = author.get(API + "/hub/public/demo")
+    assert private.status_code == 200
+    assert private.json()["content_available"] is True
+    assert "# Private" in private.json()["skill_md"]
+    assert private.json()["files"]
     assert guest.get(API + "/hub/public/missing").status_code == 404
 
     saved = admin.put(API + "/settings/hub", json={"show_skills": False, "show_plugins": True})
@@ -322,6 +340,17 @@ def test_invalid_packages(clients):
     for data in [b"not zip", package(extra="../outside"), package("invalid")]:
         assert admin.post(API + "/skills/demo/versions", content=data).status_code == 422
     assert admin.get(API + "/skills/review").json() == []
+
+
+def test_login_rate_limit(clients):
+    credentials = {"email": "throttle@example.com", "password": "Throttle-pass-123"}
+    wrong = {**credentials, "password": "Wrong-password-123"}
+    with TestClient(app, headers=HEADERS) as client:
+        for _ in range(5):
+            assert client.post(API + "/auth/login", json=wrong).status_code == 401
+        blocked = client.post(API + "/auth/login", json=credentials)
+        assert blocked.status_code == 429
+        assert blocked.headers["Retry-After"].isdigit()
 
 
 def test_registration_requires_admin_approval(clients):

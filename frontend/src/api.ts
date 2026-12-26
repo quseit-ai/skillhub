@@ -39,9 +39,10 @@ interface Hub extends CategorySettings {
   show_plugins?: boolean;
 }
 export interface PublicHubSkillDetail extends PublicHubSkillOut {
-  skill_md: string;
-  sha256: string;
-  files: { path: string; size: number }[];
+  content_available: boolean;
+  skill_md?: string;
+  sha256?: string;
+  files?: { path: string; size: number }[];
 }
 export interface Version extends PublicHubSkillOut {
   id: number;

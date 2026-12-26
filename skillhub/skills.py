@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from .accounts import Admin, Reviewer, User
+from .accounts import Admin, OptionalUser, Reviewer, User
 from .db import DB
 from .packages import KINDS, MAX_BYTES, validate_package
 from .settings import load_hub_visibility
@@ -87,7 +87,7 @@ def public_hub(db: DB, kind: str | None = None, kinds: str | None = None):
 
 
 @router.get("/hub/public/{slug}")
-def public_detail(slug: str, db: DB):
+def public_detail(slug: str, db: DB, user: OptionalUser):
     visibility = load_hub_visibility(db)
     row = db.execute(
         """SELECT v.slug,v.name,v.description,v.category,v.version,v.kind,v.plugin_type,
@@ -102,7 +102,25 @@ def public_detail(slug: str, db: DB):
         raise HTTPException(404, "内容不存在或未公开展示")
     if row["kind"] == "PLUGIN" and not visibility["show_plugins"]:
         raise HTTPException(404, "内容不存在或未公开展示")
-    return {**row, "files": json.loads(row["files"])}
+    summary = {
+        "slug": row["slug"],
+        "name": row["name"],
+        "description": row["description"],
+        "category": row["category"],
+        "version": row["version"],
+        "kind": row["kind"],
+        "plugin_type": row["plugin_type"],
+        "updated_at": row["updated_at"],
+        "content_available": user is not None,
+    }
+    if user is None:
+        return summary
+    return {
+        **summary,
+        "skill_md": row["skill_md"],
+        "files": json.loads(row["files"]),
+        "sha256": row["sha256"],
+    }
 
 
 @router.get("/skills/library")
