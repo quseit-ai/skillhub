@@ -27,10 +27,21 @@ export interface PublicHubSkillOut {
   kind?: SkillKind;
   plugin_type?: PluginType | null;
 }
-interface Hub {
+export interface CategorySettings {
+  skill_categories: SkillCategoryItem[];
+  plugin_categories: SkillCategoryItem[];
+}
+interface Hub extends CategorySettings {
   name: string;
   categories: SkillCategoryItem[];
   items: PublicHubSkillOut[];
+  show_skills?: boolean;
+  show_plugins?: boolean;
+}
+export interface PublicHubSkillDetail extends PublicHubSkillOut {
+  skill_md: string;
+  sha256: string;
+  files: { path: string; size: number }[];
 }
 export interface Version extends PublicHubSkillOut {
   id: number;
@@ -82,6 +93,9 @@ export const useData = <T>(path: string) =>
   useQuery({ queryKey: [path], queryFn: () => api<T>(path) });
 export const useList = (path: string) => useData<Version[]>(path);
 export const usePublicHub = () => useData<Hub>('/hub/public');
+export const usePublicSkill = (slug: string) =>
+  useData<PublicHubSkillDetail>(`/hub/public/${encodeURIComponent(slug)}`);
+export const useCategories = () => useData<CategorySettings>('/categories');
 export function useAction<T = void>(action: (input: T) => Promise<unknown>, message: string) {
   const client = useQueryClient();
   return useMutation({

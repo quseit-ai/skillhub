@@ -5,8 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { List, LayoutGrid, Loader2, Upload, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Select } from '@/components/ui/select';
-import { useList, type Version } from '@/api';
+import { useCategories, useList, type Version } from '@/api';
 import { cn } from '@/lib/utils';
 import { CategoryGlyph, useCategoryResolver } from '@/features/skills/category';
 import {
@@ -14,12 +13,7 @@ import {
   CATEGORY_FILTER_ALL,
   CATEGORY_FILTER_UNCATEGORIZED,
 } from '@/features/skills/CategoryTabBar';
-import {
-  itemPluginType,
-  matchesKindFilter,
-  typeLabelKey,
-  type KindFilter,
-} from '@/features/skills/pluginType';
+import { itemKind, itemPluginType, typeLabelKey } from '@/features/skills/pluginType';
 import { VersionDetails } from './VersionDetails';
 export function SkillsPage() {
   const { t } = useTranslation(['skills', 'common']);
@@ -28,14 +22,22 @@ export function SkillsPage() {
   const [search, setSearch] = React.useState('');
 
   const [category, setCategory] = React.useState<string>(CATEGORY_FILTER_ALL);
-  const [kindFilter, setKindFilter] = React.useState<KindFilter>('all');
-  const { categories, meta: categoryMeta } = useCategoryResolver();
+  const [kindTab, setKindTab] = React.useState<'skill' | 'plugin'>('skill');
+  const categoryQuery = useCategories();
+  const categories =
+    kindTab === 'plugin'
+      ? (categoryQuery.data?.plugin_categories ?? [])
+      : (categoryQuery.data?.skill_categories ?? []);
+  const { meta: categoryMeta } = useCategoryResolver(categories);
   const [view, setView] = React.useState<'grid' | 'list'>('grid');
   const [selectedId, setSelectedId] = React.useState<number | null>(null);
 
   const items = query.data ?? [];
   const selected = items.find((s) => s.id === selectedId) ?? null;
-  const filtered = items.filter((s) => {
+  const tabItems = items.filter((s) =>
+    kindTab === 'plugin' ? itemKind(s) === 'PLUGIN' : itemKind(s) === 'SKILL'
+  );
+  const filtered = tabItems.filter((s) => {
     const q = search.trim().toLowerCase();
     const hitSearch =
       !q ||
@@ -47,9 +49,9 @@ export function SkillsPage() {
       (category === CATEGORY_FILTER_UNCATEGORIZED
         ? categoryMeta(s.category).unknown
         : s.category === category);
-    return hitSearch && hitCategory && matchesKindFilter(s, kindFilter);
+    return hitSearch && hitCategory;
   });
-  const hasUncategorized = items.some((s) => categoryMeta(s.category).unknown);
+  const hasUncategorized = tabItems.some((s) => categoryMeta(s.category).unknown);
 
   return (
     <div className="mx-auto max-w-[1180px]">
@@ -69,18 +71,6 @@ export function SkillsPage() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-        </div>
-        <div className="w-full sm:w-40 sm:shrink-0">
-          <Select
-            aria-label={t('library.typeFilterLabel')}
-            value={kindFilter}
-            onChange={(e) => setKindFilter(e.target.value as KindFilter)}
-          >
-            <option value="all">{t('library.allTypes')}</option>
-            <option value="skill">{t('library.typeSkill')}</option>
-            <option value="dsh">{t('library.typeDsh')}</option>
-            <option value="qbuilder">{t('library.typeQbuilder')}</option>
-          </Select>
         </div>
         <div className="flex items-center gap-3">
           <div className="flex overflow-hidden rounded-lg border bg-card">
@@ -107,6 +97,34 @@ export function SkillsPage() {
             <Link to="/console/submit">提交技能</Link>
           </Button>
         </div>
+      </div>
+
+      <div
+        role="tablist"
+        aria-label={t('library.kindTabsLabel')}
+        className="mb-4 flex w-full items-center gap-6 border-b"
+      >
+        {(['skill', 'plugin'] as const).map((value) => (
+          <button
+            key={value}
+            type="button"
+            role="tab"
+            aria-selected={kindTab === value}
+            onClick={() => {
+              setKindTab(value);
+              setCategory(CATEGORY_FILTER_ALL);
+              setSelectedId(null);
+            }}
+            className={cn(
+              'pb-2.5 text-sm transition-colors',
+              kindTab === value
+                ? 'font-semibold text-foreground'
+                : 'text-muted-foreground hover:text-foreground'
+            )}
+          >
+            {value === 'plugin' ? t('library.typePlugin') : t('library.typeSkill')}
+          </button>
+        ))}
       </div>
 
       <CategoryTabBar
@@ -179,7 +197,11 @@ export function SkillsPage() {
                   view === 'grid' ? 'flex items-start justify-between gap-2' : 'shrink-0'
                 )}
               >
-                <CategoryGlyph category={s.category} size={view === 'grid' ? 38 : 34} />
+                <CategoryGlyph
+                  category={s.category}
+                  size={view === 'grid' ? 38 : 34}
+                  categories={categories}
+                />
                 <div className="flex items-center gap-1.5">
                   {itemPluginType(s) && <TypeBadge item={s} />}
                   {view === 'grid' && (
@@ -243,7 +265,11 @@ export function SkillsPage() {
             {selected && (
               <>
                 <div className="flex max-h-[40%] shrink-0 items-start gap-3 overflow-y-auto border-b p-6 pr-12">
-                  <CategoryGlyph category={selected.category} size={44} />
+                  <CategoryGlyph
+                    category={selected.category}
+                    size={44}
+                    categories={categories}
+                  />
                   <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                     <Dialog.Title className="text-lg font-extrabold">
                       {selected.name}

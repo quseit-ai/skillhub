@@ -9,7 +9,8 @@ from starlette.concurrency import run_in_threadpool
 
 from .accounts import Admin, Reviewer, User
 from .db import DB
-from .packages import CATEGORIES, KINDS, MAX_BYTES, validate_package
+from .packages import KINDS, MAX_BYTES, validate_package
+from .settings import load_hub_visibility
 
 router = APIRouter()
 SUMMARY = """v.id,v.slug,v.name,v.description,v.category,v.version,v.state,
@@ -33,26 +34,75 @@ def filter_kinds(kind: str | None, kinds: str | None):
 
 
 def kind_clause(kinds):
-    if not kinds:
+    if kinds is None:
         return "", ()
+    if not kinds:
+        return " AND 1=0", ()
     placeholders = ",".join("?" for _ in kinds)
     return f" AND v.kind IN ({placeholders})", tuple(kinds)
 
 
+@router.get("/categories")
+def categories(db: DB):
+    visibility = load_hub_visibility(db)
+    return {
+        "skill_categories": visibility["skill_categories"],
+        "plugin_categories": visibility["plugin_categories"],
+    }
+
+
 @router.get("/hub/public")
 def public_hub(db: DB, kind: str | None = None, kinds: str | None = None):
-    clause, args = kind_clause(filter_kinds(kind, kinds))
+    visibility = load_hub_visibility(db)
+    allowed = []
+    if visibility["show_skills"]:
+        allowed.append("SKILL")
+    if visibility["show_plugins"]:
+        allowed.append("PLUGIN")
+    requested = filter_kinds(kind, kinds)
+    if requested is not None:
+        allowed = [value for value in requested if value in allowed]
+    clause, args = kind_clause(allowed)
     rows = db.execute(
         f"""SELECT v.slug,v.name,v.description,v.category,v.version,v.kind,v.plugin_type,
         strftime('%Y-%m-%dT%H:%M:%SZ',v.updated_at) updated_at
         FROM versions v WHERE v.state='published'{clause} ORDER BY v.updated_at DESC,v.id DESC""",
         args,
     )
+    combined = []
+    seen = set()
+    for item in visibility["skill_categories"] + visibility["plugin_categories"]:
+        if item["key"] not in seen:
+            seen.add(item["key"])
+            combined.append(item)
     return {
         "name": os.getenv("HUB_NAME", "SkillHub"),
-        "categories": [{"key": k} for k in CATEGORIES],
+        "categories": combined,
+        "skill_categories": visibility["skill_categories"],
+        "plugin_categories": visibility["plugin_categories"],
         "items": [dict(row) for row in rows],
+        "show_skills": visibility["show_skills"],
+        "show_plugins": visibility["show_plugins"],
     }
+
+
+@router.get("/hub/public/{slug}")
+def public_detail(slug: str, db: DB):
+    visibility = load_hub_visibility(db)
+    row = db.execute(
+        """SELECT v.slug,v.name,v.description,v.category,v.version,v.kind,v.plugin_type,
+        strftime('%Y-%m-%dT%H:%M:%SZ',v.updated_at) updated_at,
+        v.skill_md,v.files,v.sha256
+        FROM versions v WHERE v.slug=? AND v.state='published'""",
+        (slug,),
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "内容不存在或未公开展示")
+    if row["kind"] == "SKILL" and not visibility["show_skills"]:
+        raise HTTPException(404, "内容不存在或未公开展示")
+    if row["kind"] == "PLUGIN" and not visibility["show_plugins"]:
+        raise HTTPException(404, "内容不存在或未公开展示")
+    return {**row, "files": json.loads(row["files"])}
 
 
 @router.get("/skills/library")
@@ -101,15 +151,20 @@ async def submit(
     kind: str | None = Query(None),
     plugin_type: str | None = Query(None),
 ):
-    if category and category not in CATEGORIES:
-        raise HTTPException(422, "未知分类")
     data = bytearray()
     async for chunk in request.stream():
         if len(data) + len(chunk) > MAX_BYTES:
             raise HTTPException(413, "包超过 50 MiB")
         data.extend(chunk)
-    package = await run_in_threadpool(validate_package, data, kind, plugin_type)
+    visibility = load_hub_visibility(db)
+    category_map = {
+        "SKILL": [item["key"] for item in visibility["skill_categories"]],
+        "PLUGIN": [item["key"] for item in visibility["plugin_categories"]],
+    }
+    package = await run_in_threadpool(validate_package, data, kind, plugin_type, category_map)
     if category:
+        if category not in category_map[package["kind"]]:
+            raise HTTPException(422, "未知分类")
         package["category"] = category
 
     def save():
