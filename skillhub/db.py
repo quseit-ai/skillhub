@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS users (
     email TEXT UNIQUE NOT NULL COLLATE NOCASE,
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL CHECK(role IN ('admin','reviewer','member')),
-    active INTEGER NOT NULL DEFAULT 1
+    active INTEGER NOT NULL DEFAULT 1,
+    approved INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS sessions (
     digest TEXT PRIMARY KEY,
@@ -46,7 +47,9 @@ CREATE TABLE IF NOT EXISTS versions (
     skill_md TEXT NOT NULL,
     files TEXT NOT NULL,
     sha256 TEXT NOT NULL,
-    package BLOB NOT NULL
+    package BLOB NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'SKILL',
+    plugin_type TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS live_version ON versions(slug)
     WHERE state = 'published';
@@ -54,6 +57,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS pending_version ON versions(slug)
     WHERE state = 'pending';
 CREATE UNIQUE INDEX IF NOT EXISTS version_number ON versions(slug,version)
     WHERE state != 'rejected';
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 
@@ -81,6 +88,17 @@ def initialize():
                     (files, version_id, files),
                 )
             db.execute("PRAGMA user_version = 1")
+        if "approved" not in {
+            row["name"] for row in db.execute("PRAGMA table_info(users)").fetchall()
+        }:
+            db.execute("ALTER TABLE users ADD COLUMN approved INTEGER NOT NULL DEFAULT 1")
+        db.execute("PRAGMA user_version = 2")
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(versions)").fetchall()}
+        if "kind" not in columns:
+            db.execute("ALTER TABLE versions ADD COLUMN kind TEXT NOT NULL DEFAULT 'SKILL'")
+        if "plugin_type" not in columns:
+            db.execute("ALTER TABLE versions ADD COLUMN plugin_type TEXT")
+        db.execute("PRAGMA user_version = 3")
         if not db.execute("SELECT 1 FROM users LIMIT 1").fetchone():
             email = TypeAdapter(EmailStr).validate_python(
                 os.getenv("ADMIN_EMAIL", "admin@example.com")

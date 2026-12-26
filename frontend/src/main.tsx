@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'sonner';
 import { HubPage } from './routes/hub/HubPage';
 import { LoginPage } from './routes/public/LoginPage';
+import { RegisterPage } from './routes/public/RegisterPage';
 import { lazy, Suspense } from 'react';
 
 const Console = lazy(() => import('./routes/Console'));
@@ -21,6 +22,14 @@ createRoot(document.getElementById('root')!).render(
           element={
             <div className="flex min-h-screen items-center justify-center p-4 sm:p-6">
               <LoginPage />
+            </div>
+          }
+        />
+        <Route
+          path="/register"
+          element={
+            <div className="flex min-h-screen items-center justify-center p-4 sm:p-6">
+              <RegisterPage />
             </div>
           }
         />

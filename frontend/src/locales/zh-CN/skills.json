@@ -1,7 +1,7 @@
 {
   "library": {
-    "title": "智能体技能库",
-    "subtitle": "本机构可用的智能体技能",
+    "title": "智能体技能与插件库",
+    "subtitle": "本机构可用的智能体技能与插件",
     "searchPlaceholder": "搜索技能名称、描述或标识",
     "viewList": "列表",
     "viewGrid": "网格",
@@ -12,10 +12,25 @@
     "allCategories": "全部分类",
     "docMetadataTitle": "技能元数据",
     "docLoading": "加载说明…",
-    "docFailed": "说明加载失败。"
+    "docFailed": "说明加载失败。",
+    "typeFilterLabel": "类型筛选",
+    "allTypes": "全部类型",
+    "typeSkill": "技能",
+    "typeDsh": "DSH 插件",
+    "typeQbuilder": "QBuilder 扩展",
+    "submitPlugin": "提交插件",
+    "pluginBadge": "插件"
   },
   "submit": {
     "packageLabel": "技能包（.zip）",
-    "packagePickerHint": "点击选择技能包 zip 文件（≤{{max}}MB）"
+    "packagePickerHint": "点击选择技能包 zip 文件（≤{{max}}MB）",
+    "pluginTitle": "提交插件",
+    "pluginSubtitle": "上传 DSH 插件包（.tgz / .zip，根目录 package.json 声明 dsh.bundle 或 plugin.json）或 QBuilder 扩展包（.zip，根目录 extension.json；桌面端轻量导入包可只有运行时 manifest.json）。提交后进入审核队列，审核通过后发布到技能库。",
+    "slugLabelPlugin": "插件标识",
+    "packageLabelPlugin": "插件包（.zip / .tgz）",
+    "packagePickerHintPlugin": "点击选择插件包 zip / tgz 文件（≤{{max}}MB）",
+    "errFileNotZip": "技能包必须是 .zip 文件。",
+    "errFileNotZipOrTgz": "插件包必须是 .zip、.tgz 或 .tar.gz 文件。",
+    "errFileTooLarge": "文件超过 {{max}}MB 上限。"
   }
 }

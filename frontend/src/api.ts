@@ -2,6 +2,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 
 export type Role = 'admin' | 'reviewer' | 'member';
+export type SkillKind = 'SKILL' | 'PLUGIN';
+export type PluginType = 'DSH' | 'QBUILDER';
 export interface User {
   id: number;
   email: string;
@@ -9,6 +11,7 @@ export interface User {
 }
 export interface Member extends User {
   active: number;
+  approved: number;
 }
 export interface SkillCategoryItem {
   key: string;
@@ -21,6 +24,8 @@ export interface PublicHubSkillOut {
   category: string;
   version: string;
   updated_at: string;
+  kind?: SkillKind;
+  plugin_type?: PluginType | null;
 }
 interface Hub {
   name: string;

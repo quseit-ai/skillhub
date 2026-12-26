@@ -1,4 +1,7 @@
 import hashlib
+import io
+import json
+import tarfile
 from contextlib import closing
 from io import BytesIO
 from zipfile import ZipFile
@@ -80,7 +83,17 @@ def test_release_cycle(clients):
     assert admin.post(url + "/review", json=approve).status_code == 200
     assert admin.post(url + "/review", json=approve).status_code == 409
     row = guest.get(public, headers={"Host": "another.example.org"}).json()["items"][0]
-    assert set(row) == {"slug", "name", "description", "version", "category", "updated_at"}
+    assert set(row) == {
+        "slug",
+        "name",
+        "description",
+        "version",
+        "category",
+        "updated_at",
+        "kind",
+        "plugin_type",
+    }
+    assert row["kind"] == "SKILL" and row["plugin_type"] is None
     assert row["category"] == "office"
     assert author.get(url + "/download").content == data
     detail = author.get(url).json()
@@ -126,3 +139,393 @@ def test_invalid_packages(clients):
     for data in [b"not zip", package(extra="../outside"), package("invalid")]:
         assert admin.post(API + "/skills/demo/versions", content=data).status_code == 422
     assert admin.get(API + "/skills/review").json() == []
+
+
+def test_registration_requires_admin_approval(clients):
+    admin, _ = clients
+    applicant = {"email": "new@example.com", "password": "New-password-123"}
+    with TestClient(app, headers=HEADERS) as guest:
+        assert guest.post(API + "/auth/register", json=applicant).status_code == 201
+        assert guest.post(API + "/auth/register", json=applicant).status_code == 409
+        assert (
+            guest.post(
+                API + "/auth/register",
+                json={"email": "short@example.com", "password": "short"},
+            ).status_code
+            == 422
+        )
+        weak = guest.post(
+            API + "/auth/register",
+            json={"email": "weak@example.com", "password": "onlylowercase1"},
+        )
+        assert weak.status_code == 422
+        assert "密码不满足策略" in weak.json()["detail"]
+        login = guest.post(API + "/auth/login", json=applicant)
+        assert login.status_code == 403
+        assert "审核" in login.json()["detail"]
+        pending = next(
+            m for m in admin.get(API + "/members").json() if m["email"] == applicant["email"]
+        )
+        assert pending["approved"] == 0 and pending["role"] == "member"
+        assert admin.get(API + "/auth/me").status_code == 200
+        approved = admin.patch(
+            f"{API}/members/{pending['id']}",
+            json={"role": "member", "active": True, "approved": True},
+        )
+        assert approved.status_code == 200
+        assert guest.post(API + "/auth/login", json=applicant).status_code == 200
+        assert guest.get(API + "/auth/me").json()["email"] == applicant["email"]
+
+
+def test_reject_pending_registration(clients):
+    admin, _ = clients
+    applicant = {"email": "rejected@example.com", "password": "New-password-123"}
+    with TestClient(app, headers=HEADERS) as guest:
+        assert guest.post(API + "/auth/register", json=applicant).status_code == 201
+        pending = next(
+            m for m in admin.get(API + "/members").json() if m["email"] == applicant["email"]
+        )
+        assert admin.delete(f"{API}/members/{pending['id']}").status_code == 200
+        assert guest.post(API + "/auth/login", json=applicant).status_code == 401
+        assert guest.post(API + "/auth/register", json=applicant).status_code == 201
+        approved_id = next(
+            m for m in admin.get(API + "/members").json() if m["email"] == "author@example.com"
+        )["id"]
+        assert admin.delete(f"{API}/members/{approved_id}").status_code == 404
+
+
+def test_email_settings_and_registration_notifications(clients, monkeypatch):
+    from skillhub import mail
+
+    admin, author = clients
+    sent = []
+    monkeypatch.setattr(
+        mail, "send_email", lambda config, to, subject, body: sent.append((to, subject)) or True
+    )
+    tested = []
+    monkeypatch.setattr(mail, "send_test_email", lambda config, to: tested.append(to) or None)
+    guest = TestClient(app, headers=HEADERS)
+    assert guest.get(API + "/auth/register-config").json() == {"email_enabled": False}
+    assert author.get(API + "/settings/email").status_code == 403
+    assert admin.put(API + "/settings/email", json={"enabled": True}).status_code == 422
+    settings = {
+        "enabled": True,
+        "host": "smtp.example.com",
+        "port": 465,
+        "encryption": "ssl",
+        "username": "noreply@example.com",
+        "password": "secret",
+        "sender": "",
+        "notify_email": "",
+    }
+    saved = admin.put(API + "/settings/email", json=settings)
+    assert saved.status_code == 200
+    body = saved.json()
+    assert body["enabled"] is True and body["password_set"] is True
+    assert "password" not in body
+    assert guest.get(API + "/auth/register-config").json() == {"email_enabled": True}
+    assert admin.post(API + "/settings/email/test").json() == {"sent": True}
+    assert tested == ["admin@example.com"]
+
+    applicant = {"email": "notify@example.com", "password": "Notify-password-1"}
+    assert guest.post(API + "/auth/register", json=applicant).status_code == 201
+    assert sorted(sent) == sorted(
+        [
+            ("notify@example.com", "SkillHub 注册申请已提交"),
+            ("admin@example.com", "SkillHub 新的注册申请待审批"),
+        ]
+    )
+    sent.clear()
+    pending = next(
+        m for m in admin.get(API + "/members").json() if m["email"] == applicant["email"]
+    )
+    assert (
+        admin.patch(
+            f"{API}/members/{pending['id']}",
+            json={"role": "member", "active": True, "approved": True},
+        ).status_code
+        == 200
+    )
+    assert sent == [("notify@example.com", "SkillHub 注册申请已通过")]
+    sent.clear()
+
+    rejected = {"email": "nope@example.com", "password": "Reject-password-1"}
+    assert guest.post(API + "/auth/register", json=rejected).status_code == 201
+    sent.clear()
+    rejected_id = next(
+        m for m in admin.get(API + "/members").json() if m["email"] == rejected["email"]
+    )["id"]
+    assert admin.delete(f"{API}/members/{rejected_id}").status_code == 200
+    assert sent == [("nope@example.com", "SkillHub 注册申请未通过")]
+    sent.clear()
+
+    assert (
+        admin.put(API + "/settings/email", json={**settings, "enabled": False}).status_code == 200
+    )
+    assert guest.get(API + "/auth/register-config").json() == {"email_enabled": False}
+    quiet = {"email": "quiet@example.com", "password": "Quiet-password-1"}
+    assert guest.post(API + "/auth/register", json=quiet).status_code == 201
+    assert sent == []
+
+
+def zip_bytes(entries: dict[str, str | bytes]) -> bytes:
+    data = BytesIO()
+    with ZipFile(data, "w") as archive:
+        for name, content in entries.items():
+            archive.writestr(name, content)
+    return data.getvalue()
+
+
+def tgz_bytes(entries: dict[str, str | bytes]) -> bytes:
+    data = BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz") as archive:
+        for name, content in entries.items():
+            raw = content.encode() if isinstance(content, str) else content
+            info = tarfile.TarInfo(name)
+            info.size = len(raw)
+            archive.addfile(info, BytesIO(raw))
+    return data.getvalue()
+
+
+DSH_BUNDLE = {
+    "name": "dsh-greet",
+    "version": "0.2.8",
+    "description": "A DSH bundle",
+    "author": "Randa",
+    "dsh": {"bundle": {"patch": ["./cordis.patch.yml"]}},
+}
+DSH_SKILL = "---\nname: greet\ndescription: Say hi\n---\n\nHi.\n"
+PLUGIN_JSON = {
+    "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+    "name": "greet",
+    "version": "1.2.3",
+    "description": "A greeting plugin",
+    "author": "Randa",
+}
+EXTENSION_ID = "auto-list"
+
+
+def extension_json(**overrides):
+    data = {
+        "id": EXTENSION_ID,
+        "name": "Auto List",
+        "description": "Smart list typing",
+        "version": "0.2.1",
+        "author": "asorourx",
+        "assets": {"scripts": ["assets/auto-list.js"], "stylesheets": []},
+        "capabilities": ["manifest-bundle"],
+        "screenshots": [],
+        "permissions": {"network_external": False},
+    }
+    data.update(overrides)
+    return json.dumps(data)
+
+
+def runtime_manifest(entry_overrides=None):
+    entry = {
+        "id": EXTENSION_ID,
+        "name": "测井解释",
+        "description": "多井浏览",
+        "scripts": ["app.js"],
+        "stylesheets": ["app.css"],
+    }
+    entry.update(entry_overrides or {})
+    return json.dumps({"extensions": [entry]})
+
+
+def test_dsh_bundle_tgz_submit_and_release(clients):
+    admin, author = clients
+    data = tgz_bytes(
+        {
+            "package/package.json": json.dumps(DSH_BUNDLE),
+            "package/skills/greet/SKILL.md": DSH_SKILL,
+            "package/README.md": "# Greet\n\nDSH usage.",
+        }
+    )
+    path = API + "/skills/dsh-greet/versions"
+    response = author.post(path, content=data)
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["kind"] == "PLUGIN" and body["plugin_type"] == "DSH"
+    version = body["id"]
+    detail = author.get(f"{API}/versions/{version}").json()
+    assert detail["kind"] == "PLUGIN" and detail["plugin_type"] == "DSH"
+    assert detail["name"] == "dsh-greet" and detail["version"] == "0.2.8"
+    assert "# Greet" in detail["skill_md"]
+    assert sorted(f["path"] for f in detail["files"]) == [
+        "README.md",
+        "package.json",
+        "skills/greet/SKILL.md",
+    ]
+    downloaded = author.get(f"{API}/versions/{version}/download").content
+    with ZipFile(io.BytesIO(downloaded)) as archive:
+        assert sorted(archive.namelist()) == [
+            "README.md",
+            "package.json",
+            "skills/greet/SKILL.md",
+        ]
+        assert json.loads(archive.read("package.json"))["name"] == "dsh-greet"
+    mine = author.get(API + "/skills/mine").json()
+    assert mine[0]["kind"] == "PLUGIN" and mine[0]["plugin_type"] == "DSH"
+    assert (
+        admin.post(f"{API}/versions/{version}/review", json={"action": "approve"}).status_code
+        == 200
+    )
+    public = TestClient(app).get(API + "/hub/public").json()["items"]
+    assert public[0]["kind"] == "PLUGIN" and public[0]["plugin_type"] == "DSH"
+    assert (
+        TestClient(app).get(API + "/hub/public?kind=plugin").json()["items"][0]["slug"]
+        == "dsh-greet"
+    )
+    assert TestClient(app).get(API + "/hub/public?kind=skill").json()["items"] == []
+    assert [s["slug"] for s in author.get(API + "/skills/library?kind=plugin").json()] == [
+        "dsh-greet"
+    ]
+    assert author.get(API + "/skills/library?kind=skill").json() == []
+
+
+def test_dsh_agent_plugin_json_and_plugin_type_mismatch(clients):
+    admin, author = clients
+    data = zip_bytes(
+        {
+            "greet/plugin.json": json.dumps(PLUGIN_JSON),
+            "greet/skills/greet/SKILL.md": DSH_SKILL,
+            "greet/README.md": "# Greet plugin",
+        }
+    )
+    path = API + "/skills/greet/versions"
+    assert author.post(path + "?kind=plugin&plugin_type=QBUILDER", content=data).status_code == 422
+    response = author.post(path + "?kind=plugin", content=data)
+    assert response.status_code == 201, response.text
+    assert response.json()["plugin_type"] == "DSH"
+    detail = author.get(f"{API}/versions/{response.json()['id']}").json()
+    assert detail["name"] == "greet" and detail["version"] == "1.2.3"
+    assert detail["description"] == "A greeting plugin"
+    assert detail["plugin_type"] == "DSH"
+    empty = zip_bytes({"greet/plugin.json": json.dumps(PLUGIN_JSON)})
+    assert (
+        author.post(API + "/skills/greet-empty/versions?kind=plugin", content=empty).status_code
+        == 422
+    )
+    assert author.post(path + "?kind=skill", content=data).status_code == 422
+
+
+def test_qbuilder_extension_json_with_manifest(clients):
+    admin, author = clients
+    data = zip_bytes(
+        {
+            f"{EXTENSION_ID}/extension.json": extension_json(),
+            f"{EXTENSION_ID}/manifest.json": json.dumps(
+                {
+                    "extensions": [
+                        {
+                            "id": EXTENSION_ID,
+                            "scripts": ["assets/auto-list.js"],
+                            "stylesheets": [],
+                        }
+                    ]
+                }
+            ),
+            f"{EXTENSION_ID}/assets/auto-list.js": "console.log('ok')",
+            f"{EXTENSION_ID}/README.md": "# Auto List",
+        }
+    )
+    path = API + f"/skills/{EXTENSION_ID}/versions"
+    response = author.post(path + "?kind=plugin", content=data)
+    assert response.status_code == 201, response.text
+    assert response.json()["plugin_type"] == "QBUILDER"
+    detail = author.get(f"{API}/versions/{response.json()['id']}").json()
+    assert detail["name"] == "Auto List" and detail["version"] == "0.2.1"
+    assert detail["kind"] == "PLUGIN" and detail["plugin_type"] == "QBUILDER"
+    assert detail["skill_md"].startswith("# Auto List")
+    assert sorted(f["path"] for f in detail["files"]) == [
+        f"{EXTENSION_ID}/README.md",
+        f"{EXTENSION_ID}/assets/auto-list.js",
+        f"{EXTENSION_ID}/extension.json",
+        f"{EXTENSION_ID}/manifest.json",
+    ]
+    assert (
+        admin.post(
+            f"{API}/versions/{response.json()['id']}/review", json={"action": "approve"}
+        ).status_code
+        == 200
+    )
+    assert author.get(API + "/skills/library").json()[0]["plugin_type"] == "QBUILDER"
+    bad_ext = zip_bytes(
+        {
+            "auto-list/extension.json": extension_json(id="Auto_List"),
+            "auto-list/assets/auto-list.js": "ok",
+        }
+    )
+    assert (
+        author.post(API + "/skills/bad-qb/versions?kind=plugin", content=bad_ext).status_code == 422
+    )
+    missing_asset = zip_bytes({"auto-list/extension.json": extension_json()})
+    assert (
+        author.post(
+            API + "/skills/missing-qb/versions?kind=plugin", content=missing_asset
+        ).status_code
+        == 422
+    )
+
+
+def test_qbuilder_runtime_only_manifest_reparents_under_id(clients):
+    admin, author = clients
+    data = zip_bytes(
+        {
+            "manifest.json": runtime_manifest(),
+            "app.js": "console.log('ok')",
+            "app.css": "body{}",
+            "README.md": "# 测井解释\n",
+        }
+    )
+    response = author.post(API + "/skills/well-log-studio/versions", content=data)
+    assert response.status_code == 201, response.text
+    assert response.json()["plugin_type"] == "QBUILDER"
+    detail = author.get(f"{API}/versions/{response.json()['id']}").json()
+    assert detail["name"] == "测井解释" and detail["version"] == "0.0.0"
+    assert detail["skill_md"] == "# 测井解释\n"
+    assert sorted(f["path"] for f in detail["files"]) == [
+        f"{EXTENSION_ID}/README.md",
+        f"{EXTENSION_ID}/app.css",
+        f"{EXTENSION_ID}/app.js",
+        f"{EXTENSION_ID}/manifest.json",
+    ]
+    downloaded = author.get(f"{API}/versions/{response.json()['id']}/download").content
+    with ZipFile(io.BytesIO(downloaded)) as archive:
+        assert all(name.startswith(f"{EXTENSION_ID}/") for name in archive.namelist())
+    bad = zip_bytes({"manifest.json": json.dumps({"extensions": []})})
+    assert author.post(API + "/skills/bad/versions?kind=plugin", content=bad).status_code == 422
+
+
+def test_invalid_plugins_and_kind_conflicts(clients):
+    admin, author = clients
+    assert (
+        author.post(API + "/skills/demo/versions?kind=skill", content=package()).status_code == 201
+    )
+    assert (
+        author.post(API + "/skills/plug/versions?kind=plugin", content=package("2")).status_code
+        == 422
+    )
+    plugin = zip_bytes({"dsh-greet/package.json": json.dumps(DSH_BUNDLE)})
+    assert author.post(API + "/skills/plug/versions?kind=skill", content=plugin).status_code == 422
+    assert (
+        author.post(API + "/skills/plug/versions?kind=plugin", content=b"not a zip").status_code
+        == 422
+    )
+    assert (
+        author.post(
+            API + "/skills/plug/versions?kind=plugin", content=b"\x1f\x8bbroken"
+        ).status_code
+        == 422
+    )
+    bad_name = {**DSH_BUNDLE, "name": "Bad_Name"}
+    bad = zip_bytes({"p/package.json": json.dumps(bad_name)})
+    assert author.post(API + "/skills/plug/versions?kind=plugin", content=bad).status_code == 422
+    no_manifest = zip_bytes({"hello/readme.txt": "hello"})
+    assert (
+        author.post(API + "/skills/plug/versions?kind=plugin", content=no_manifest).status_code
+        == 422
+    )
+    assert author.post(API + "/skills/plug/versions?kind=other", content=plugin).status_code == 422
+    assert admin.get(API + "/skills/review?kind=bad").status_code == 422

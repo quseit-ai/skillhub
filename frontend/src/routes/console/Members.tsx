@@ -28,11 +28,45 @@ export function Members() {
   }, '成员已创建');
   const update = useAction(
     (m: Member) =>
-      api('/members/' + m.id, 'PATCH', { active: Boolean(m.active), role: m.role }),
+      api('/members/' + m.id, 'PATCH', {
+        active: Boolean(m.active),
+        role: m.role,
+        approved: Boolean(m.approved),
+      }),
     '成员已更新'
   );
+  const approve = useAction(
+    (m: Member) =>
+      api('/members/' + m.id, 'PATCH', { active: true, role: m.role, approved: true }),
+    '已通过注册申请'
+  );
+  const reject = useAction((m: Member) => api('/members/' + m.id, 'DELETE'), '已拒绝注册申请');
+  const pending = data?.filter((m) => !m.approved) ?? [];
+  const members = data?.filter((m) => m.approved) ?? [];
   return (
     <div className="grid gap-5">
+      {pending.length > 0 && (
+        <Card className="divide-y">
+          <CardTitle className="p-4">待审批申请</CardTitle>
+          <Alert error={approve.error || reject.error} />
+          {pending.map((m) => (
+            <div className="flex flex-wrap items-center gap-4 p-4" key={m.id}>
+              <span className="min-w-0 flex-1 truncate">{m.email}</span>
+              <span className="text-xs text-warn-text">待审核</span>
+              <Button disabled={approve.isPending} onClick={() => approve.mutate(m)}>
+                通过
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={reject.isPending}
+                onClick={() => reject.mutate(m)}
+              >
+                拒绝
+              </Button>
+            </div>
+          ))}
+        </Card>
+      )}
       <Card className="grid gap-4 p-5">
         <CardTitle>添加成员</CardTitle>
         <form
@@ -75,7 +109,7 @@ export function Members() {
       <Card className="divide-y">
         <CardTitle className="p-4">成员管理</CardTitle>
         <Alert error={error || update.error} />
-        {data?.map((m) => (
+        {members.map((m) => (
           <div className="flex flex-wrap items-center gap-4 p-4" key={m.id}>
             <span className="min-w-0 flex-1 truncate">{m.email}</span>
             {m.role === 'admin' ? (
