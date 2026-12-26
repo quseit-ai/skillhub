@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS users (
     email TEXT UNIQUE NOT NULL COLLATE NOCASE,
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL CHECK(role IN ('admin','reviewer','member')),
-    active INTEGER NOT NULL DEFAULT 1
+    active INTEGER NOT NULL DEFAULT 1,
+    approved INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS sessions (
     digest TEXT PRIMARY KEY,
@@ -54,6 +55,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS pending_version ON versions(slug)
     WHERE state = 'pending';
 CREATE UNIQUE INDEX IF NOT EXISTS version_number ON versions(slug,version)
     WHERE state != 'rejected';
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 
@@ -81,6 +86,11 @@ def initialize():
                     (files, version_id, files),
                 )
             db.execute("PRAGMA user_version = 1")
+        if "approved" not in {
+            row["name"] for row in db.execute("PRAGMA table_info(users)").fetchall()
+        }:
+            db.execute("ALTER TABLE users ADD COLUMN approved INTEGER NOT NULL DEFAULT 1")
+        db.execute("PRAGMA user_version = 2")
         if not db.execute("SELECT 1 FROM users LIMIT 1").fetchone():
             email = TypeAdapter(EmailStr).validate_python(
                 os.getenv("ADMIN_EMAIL", "admin@example.com")

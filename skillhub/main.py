@@ -6,7 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import accounts, skills
+from . import accounts, settings, skills
 from .db import DB, initialize
 
 
@@ -17,7 +17,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="SkillHub", lifespan=lifespan, docs_url=None, redoc_url=None)
-for router in (accounts.router, skills.router):
+for router in (accounts.router, skills.router, settings.router):
     app.include_router(router, prefix="/api/v1")
 
 
@@ -72,6 +72,7 @@ if web.is_dir():
 
     @app.get("/")
     @app.get("/login")
+    @app.get("/register")
     @app.get("/hub")
     @app.get("/console/{page}")
     def spa():

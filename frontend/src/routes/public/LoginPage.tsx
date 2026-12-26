@@ -86,9 +86,14 @@ export function LoginPage() {
             <Button size="lg" disabled={!canSubmit || login.isPending}>
               {t(login.isPending ? 'login.pending' : 'login.submit')}
             </Button>
-            <Link className="text-center text-primary" to="/">
-              返回技能库
-            </Link>
+            <div className="flex items-center justify-between text-[13px]">
+              <Link className="font-semibold text-primary hover:underline" to="/register">
+                {t('login.registerLink')}
+              </Link>
+              <Link className="text-primary hover:underline" to="/">
+                返回技能库
+              </Link>
+            </div>
           </form>
         </div>
       </div>

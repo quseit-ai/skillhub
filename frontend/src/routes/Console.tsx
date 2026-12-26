@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   LogOut,
   UploadCloud,
+  Mail,
 } from 'lucide-react';
 import { useData, api, type User } from '@/api';
 import { Session, BrandMark, Alert } from '@/components/shared';
@@ -18,6 +19,7 @@ import { SkillsPage } from './console/SkillsPage';
 import { SubmitPage } from './console/SubmitPage';
 import { ReviewPage, MySubmissions } from './console/ReviewPage';
 import { Account, Members } from './console/Members';
+import { EmailSettingsPage } from './console/EmailSettingsPage';
 
 const ROLE_LABEL: Record<User['role'], string> = {
   admin: '管理员',
@@ -97,6 +99,14 @@ export default function Console() {
       icon: Users,
       group: '管理',
       page: <Members />,
+      hidden: user.role !== 'admin',
+    },
+    {
+      path: 'email',
+      label: '邮件设置',
+      icon: Mail,
+      group: '管理',
+      page: <EmailSettingsPage />,
       hidden: user.role !== 'admin',
     },
     {

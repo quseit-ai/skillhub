@@ -19,5 +19,25 @@
     "close": "关闭",
     "viewDetail": "查看详情",
     "reselect": "重新选择"
+  },
+  "password": {
+    "label": "密码",
+    "hint": "至少 10 位，含大小写字母、数字与符号",
+    "req": {
+      "length": "10 位",
+      "case": "大小写",
+      "digit": "数字",
+      "symbol": "符号"
+    },
+    "gate": {
+      "missing": "还需：{{items}}",
+      "sep": "、",
+      "item": {
+        "length": "10 位以上",
+        "case": "大小写字母",
+        "digit": "数字",
+        "symbol": "符号"
+      }
+    }
   }
 }

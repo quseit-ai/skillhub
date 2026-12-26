@@ -12,6 +12,28 @@
     "heroBullet1": "按分类和关键词查找技能",
     "heroBullet2": "提交新版本，跟踪审核进度",
     "heroBullet3": "查阅使用说明，下载已发布的技能包",
-    "subtitle": "使用管理员分配的邮箱和密码登录。"
+    "subtitle": "使用邮箱和密码登录，新账号需管理员审核通过。",
+    "registerLink": "注册账号"
+  },
+  "register": {
+    "title": "注册账号",
+    "subtitle": "提交注册申请，管理员审核通过后即可登录。",
+    "emailLabel": "邮箱",
+    "emailPlaceholder": "you@company.com",
+    "passwordLabel": "密码",
+    "passwordPlaceholder": "至少 10 位，含大小写字母、数字与符号",
+    "confirmLabel": "确认密码",
+    "passwordMismatch": "两次输入的密码不一致",
+    "whitespaceMismatch": "两次输入只差首尾空格（粘贴时带进了看不见的空格）",
+    "submit": "提交注册",
+    "pending": "提交中…",
+    "pendingTitle": "申请已提交",
+    "pendingBody": "请等待管理员审核，审核通过后即可使用邮箱和密码登录。",
+    "mailEnabledHint": "提交后需管理员审核，审核结果会通过邮件通知你。",
+    "mailDisabledHint": "提交后需管理员审核，当前未开启邮件服务，审核结果不会通过邮件通知。",
+    "pendingMailEnabled": "审核结果将发送至 {{email}}，请注意查收。",
+    "pendingMailDisabled": "当前未开启邮件服务，审核结果不会通过邮件通知，请稍后尝试登录。",
+    "hasAccountLink": "已有账号？去登录",
+    "backToLogin": "返回登录"
   }
 }

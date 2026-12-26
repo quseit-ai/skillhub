@@ -126,3 +126,129 @@ def test_invalid_packages(clients):
     for data in [b"not zip", package(extra="../outside"), package("invalid")]:
         assert admin.post(API + "/skills/demo/versions", content=data).status_code == 422
     assert admin.get(API + "/skills/review").json() == []
+
+
+def test_registration_requires_admin_approval(clients):
+    admin, _ = clients
+    applicant = {"email": "new@example.com", "password": "New-password-123"}
+    with TestClient(app, headers=HEADERS) as guest:
+        assert guest.post(API + "/auth/register", json=applicant).status_code == 201
+        assert guest.post(API + "/auth/register", json=applicant).status_code == 409
+        assert (
+            guest.post(
+                API + "/auth/register",
+                json={"email": "short@example.com", "password": "short"},
+            ).status_code
+            == 422
+        )
+        weak = guest.post(
+            API + "/auth/register",
+            json={"email": "weak@example.com", "password": "onlylowercase1"},
+        )
+        assert weak.status_code == 422
+        assert "密码不满足策略" in weak.json()["detail"]
+        login = guest.post(API + "/auth/login", json=applicant)
+        assert login.status_code == 403
+        assert "审核" in login.json()["detail"]
+        pending = next(m for m in admin.get(API + "/members").json() if m["email"] == applicant["email"])
+        assert pending["approved"] == 0 and pending["role"] == "member"
+        assert admin.get(API + "/auth/me").status_code == 200
+        approved = admin.patch(
+            f"{API}/members/{pending['id']}",
+            json={"role": "member", "active": True, "approved": True},
+        )
+        assert approved.status_code == 200
+        assert guest.post(API + "/auth/login", json=applicant).status_code == 200
+        assert guest.get(API + "/auth/me").json()["email"] == applicant["email"]
+
+
+def test_reject_pending_registration(clients):
+    admin, _ = clients
+    applicant = {"email": "rejected@example.com", "password": "New-password-123"}
+    with TestClient(app, headers=HEADERS) as guest:
+        assert guest.post(API + "/auth/register", json=applicant).status_code == 201
+        pending = next(m for m in admin.get(API + "/members").json() if m["email"] == applicant["email"])
+        assert admin.delete(f"{API}/members/{pending['id']}").status_code == 200
+        assert guest.post(API + "/auth/login", json=applicant).status_code == 401
+        assert guest.post(API + "/auth/register", json=applicant).status_code == 201
+        approved_id = next(
+            m for m in admin.get(API + "/members").json() if m["email"] == "author@example.com"
+        )["id"]
+        assert admin.delete(f"{API}/members/{approved_id}").status_code == 404
+
+
+def test_email_settings_and_registration_notifications(clients, monkeypatch):
+    from skillhub import mail
+
+    admin, author = clients
+    sent = []
+    monkeypatch.setattr(
+        mail, "send_email", lambda config, to, subject, body: sent.append((to, subject)) or True
+    )
+    tested = []
+    monkeypatch.setattr(
+        mail, "send_test_email", lambda config, to: tested.append(to) or None
+    )
+    guest = TestClient(app, headers=HEADERS)
+    assert guest.get(API + "/auth/register-config").json() == {"email_enabled": False}
+    assert author.get(API + "/settings/email").status_code == 403
+    assert admin.put(API + "/settings/email", json={"enabled": True}).status_code == 422
+    settings = {
+        "enabled": True,
+        "host": "smtp.example.com",
+        "port": 465,
+        "encryption": "ssl",
+        "username": "noreply@example.com",
+        "password": "secret",
+        "sender": "",
+        "notify_email": "",
+    }
+    saved = admin.put(API + "/settings/email", json=settings)
+    assert saved.status_code == 200
+    body = saved.json()
+    assert body["enabled"] is True and body["password_set"] is True
+    assert "password" not in body
+    assert guest.get(API + "/auth/register-config").json() == {"email_enabled": True}
+    assert admin.post(API + "/settings/email/test").json() == {"sent": True}
+    assert tested == ["admin@example.com"]
+
+    applicant = {"email": "notify@example.com", "password": "Notify-password-1"}
+    assert guest.post(API + "/auth/register", json=applicant).status_code == 201
+    assert sorted(sent) == sorted(
+        [
+            ("notify@example.com", "SkillHub 注册申请已提交"),
+            ("admin@example.com", "SkillHub 新的注册申请待审批"),
+        ]
+    )
+    sent.clear()
+    pending = next(
+        m for m in admin.get(API + "/members").json() if m["email"] == applicant["email"]
+    )
+    assert (
+        admin.patch(
+            f"{API}/members/{pending['id']}",
+            json={"role": "member", "active": True, "approved": True},
+        ).status_code
+        == 200
+    )
+    assert sent == [("notify@example.com", "SkillHub 注册申请已通过")]
+    sent.clear()
+
+    rejected = {"email": "nope@example.com", "password": "Reject-password-1"}
+    assert guest.post(API + "/auth/register", json=rejected).status_code == 201
+    sent.clear()
+    rejected_id = next(
+        m for m in admin.get(API + "/members").json() if m["email"] == rejected["email"]
+    )["id"]
+    assert admin.delete(f"{API}/members/{rejected_id}").status_code == 200
+    assert sent == [("nope@example.com", "SkillHub 注册申请未通过")]
+    sent.clear()
+
+    assert (
+        admin.put(API + "/settings/email", json={**settings, "enabled": False}).status_code
+        == 200
+    )
+    assert guest.get(API + "/auth/register-config").json() == {"email_enabled": False}
+    quiet = {"email": "quiet@example.com", "password": "Quiet-password-1"}
+    assert guest.post(API + "/auth/register", json=quiet).status_code == 201
+    assert sent == []

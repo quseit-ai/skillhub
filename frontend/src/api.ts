@@ -9,6 +9,7 @@ export interface User {
 }
 export interface Member extends User {
   active: number;
+  approved: number;
 }
 export interface SkillCategoryItem {
   key: string;
