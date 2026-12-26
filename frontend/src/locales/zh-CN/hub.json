@@ -1,7 +1,7 @@
 {
   "title": "{{org}}的技能库",
   "titleFallback": "技能库",
-  "subtitle": "以下是本机构已发布的技能。",
+  "subtitle": "以下是本机构已发布的技能与插件。",
   "signIn": "登录",
   "searchPlaceholder": "搜索技能名称或描述",
   "searchLabel": "搜索技能",
@@ -17,5 +17,10 @@
   "categoryLabel": "分类",
   "versionLabel": "版本",
   "updatedLabel": "最近更新",
-  "updatedAt": "更新于 {{date}}"
+  "updatedAt": "更新于 {{date}}",
+  "typeFilterLabel": "类型筛选",
+  "allTypes": "全部类型",
+  "typeSkill": "技能",
+  "typeDsh": "DSH 插件",
+  "typeQbuilder": "QBuilder 扩展"
 }

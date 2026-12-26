@@ -5,7 +5,8 @@ import { useTranslation } from 'react-i18next';
 import { List, LayoutGrid, Loader2, Upload, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { useList } from '@/api';
+import { Select } from '@/components/ui/select';
+import { useList, type Version } from '@/api';
 import { cn } from '@/lib/utils';
 import { CategoryGlyph, useCategoryResolver } from '@/features/skills/category';
 import {
@@ -13,6 +14,12 @@ import {
   CATEGORY_FILTER_ALL,
   CATEGORY_FILTER_UNCATEGORIZED,
 } from '@/features/skills/CategoryTabBar';
+import {
+  itemPluginType,
+  matchesKindFilter,
+  typeLabelKey,
+  type KindFilter,
+} from '@/features/skills/pluginType';
 import { VersionDetails } from './VersionDetails';
 export function SkillsPage() {
   const { t } = useTranslation(['skills', 'common']);
@@ -21,6 +28,7 @@ export function SkillsPage() {
   const [search, setSearch] = React.useState('');
 
   const [category, setCategory] = React.useState<string>(CATEGORY_FILTER_ALL);
+  const [kindFilter, setKindFilter] = React.useState<KindFilter>('all');
   const { categories, meta: categoryMeta } = useCategoryResolver();
   const [view, setView] = React.useState<'grid' | 'list'>('grid');
   const [selectedId, setSelectedId] = React.useState<number | null>(null);
@@ -39,7 +47,7 @@ export function SkillsPage() {
       (category === CATEGORY_FILTER_UNCATEGORIZED
         ? categoryMeta(s.category).unknown
         : s.category === category);
-    return hitSearch && hitCategory;
+    return hitSearch && hitCategory && matchesKindFilter(s, kindFilter);
   });
   const hasUncategorized = items.some((s) => categoryMeta(s.category).unknown);
 
@@ -62,6 +70,18 @@ export function SkillsPage() {
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
+        <div className="w-full sm:w-40 sm:shrink-0">
+          <Select
+            aria-label={t('library.typeFilterLabel')}
+            value={kindFilter}
+            onChange={(e) => setKindFilter(e.target.value as KindFilter)}
+          >
+            <option value="all">{t('library.allTypes')}</option>
+            <option value="skill">{t('library.typeSkill')}</option>
+            <option value="dsh">{t('library.typeDsh')}</option>
+            <option value="qbuilder">{t('library.typeQbuilder')}</option>
+          </Select>
+        </div>
         <div className="flex items-center gap-3">
           <div className="flex overflow-hidden rounded-lg border bg-card">
             <ViewToggle
@@ -80,6 +100,9 @@ export function SkillsPage() {
             </ViewToggle>
           </div>
 
+          <Button asChild variant="outline">
+            <Link to="/console/submit?kind=plugin">{t('library.submitPlugin')}</Link>
+          </Button>
           <Button asChild>
             <Link to="/console/submit">提交技能</Link>
           </Button>
@@ -118,12 +141,17 @@ export function SkillsPage() {
               提交技能包，审核通过后即可在技能库使用。
             </p>
           </div>
-          <Button asChild>
-            <Link to="/console/submit">
-              <Upload className="size-4" />
-              提交技能
-            </Link>
-          </Button>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button asChild>
+              <Link to="/console/submit">
+                <Upload className="size-4" />
+                提交技能
+              </Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link to="/console/submit?kind=plugin">{t('library.submitPlugin')}</Link>
+            </Button>
+          </div>
         </div>
       ) : filtered.length === 0 ? (
         <StateBlock>{t('library.noMatch')}</StateBlock>
@@ -152,15 +180,18 @@ export function SkillsPage() {
                 )}
               >
                 <CategoryGlyph category={s.category} size={view === 'grid' ? 38 : 34} />
-                {view === 'grid' && (
-                  <span className="min-w-0 rounded-md bg-[var(--gray-subtle-background)] px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--gray-700)]">
-                    v{s.version}
-                  </span>
-                )}
+                <div className="flex items-center gap-1.5">
+                  {itemPluginType(s) && <TypeBadge item={s} />}
+                  {view === 'grid' && (
+                    <span className="min-w-0 rounded-md bg-[var(--gray-subtle-background)] px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--gray-700)]">
+                      v{s.version}
+                    </span>
+                  )}
+                </div>
               </div>
               <div className="min-w-0 flex-1">
                 <div className="text-[15px] font-bold">
-                  {s.name}{' '}
+                  {s.name} {view === 'list' && itemPluginType(s) && <TypeBadge item={s} />}{' '}
                   {view === 'list' && (
                     <span className="text-xs font-normal text-muted-foreground">
                       v{s.version}
@@ -218,6 +249,11 @@ export function SkillsPage() {
                       {selected.name}
                     </Dialog.Title>
                     <Dialog.Description className="mt-1 text-[13px] text-muted-foreground">
+                      {itemPluginType(selected) && (
+                        <>
+                          <TypeBadge item={selected} /> ·{' '}
+                        </>
+                      )}
                       {categoryMeta(selected.category).label} · v{selected.version}
                     </Dialog.Description>
                   </div>
@@ -281,5 +317,14 @@ function StateBlock({
     >
       {children}
     </div>
+  );
+}
+
+function TypeBadge({ item }: { item: Pick<Version, 'kind' | 'plugin_type'> }) {
+  const { t } = useTranslation('skills');
+  return (
+    <span className="rounded-full bg-[var(--purple-subtle-background)] px-2 py-0.5 text-[11px] font-semibold text-[var(--purple-content)]">
+      {t(typeLabelKey(item))}
+    </span>
   );
 }

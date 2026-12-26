@@ -47,7 +47,9 @@ CREATE TABLE IF NOT EXISTS versions (
     skill_md TEXT NOT NULL,
     files TEXT NOT NULL,
     sha256 TEXT NOT NULL,
-    package BLOB NOT NULL
+    package BLOB NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'SKILL',
+    plugin_type TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS live_version ON versions(slug)
     WHERE state = 'published';
@@ -91,6 +93,12 @@ def initialize():
         }:
             db.execute("ALTER TABLE users ADD COLUMN approved INTEGER NOT NULL DEFAULT 1")
         db.execute("PRAGMA user_version = 2")
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(versions)").fetchall()}
+        if "kind" not in columns:
+            db.execute("ALTER TABLE versions ADD COLUMN kind TEXT NOT NULL DEFAULT 'SKILL'")
+        if "plugin_type" not in columns:
+            db.execute("ALTER TABLE versions ADD COLUMN plugin_type TEXT")
+        db.execute("PRAGMA user_version = 3")
         if not db.execute("SELECT 1 FROM users LIMIT 1").fetchone():
             email = TypeAdapter(EmailStr).validate_python(
                 os.getenv("ADMIN_EMAIL", "admin@example.com")

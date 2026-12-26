@@ -70,10 +70,10 @@ export default function Console() {
   if (!me.data) return <p className="p-6">正在加载…</p>;
   const user = me.data;
   const pages: ConsolePage[] = [
-    { path: 'skills', label: '技能库', icon: Library, group: '技能', page: <SkillsPage /> },
+    { path: 'skills', label: '技能与插件库', icon: Library, group: '技能', page: <SkillsPage /> },
     {
       path: 'submit',
-      label: '提交技能',
+      label: '提交技能/插件',
       icon: UploadCloud,
       group: '技能',
       page: <SubmitPage />,

@@ -2,7 +2,9 @@ import type { ReactNode } from 'react';
 import { api, useData, useAction, type Detail } from '@/api';
 import { useUser, Alert } from '@/components/shared';
 import { Button } from '@/components/ui/button';
+import { useTranslation } from 'react-i18next';
 import { SkillDoc } from '@/features/skills/SkillDoc';
+import { itemPluginType, typeLabelKey } from '@/features/skills/pluginType';
 import { Download } from 'lucide-react';
 
 function DownloadLink({ id, version }: { id: number; version: string }) {
@@ -51,6 +53,7 @@ export function VersionDetails({
         <span className="text-muted-foreground">
           {data.slug} · {data.author}
         </span>
+        {itemPluginType(data) && <TypeBadge item={data} />}
         {user.role === 'admin' && data.state === 'published' && (
           <Button
             variant="destructive"
@@ -90,5 +93,14 @@ export function VersionDetails({
       )}
       {!isFetching && reviewActions}
     </div>
+  );
+}
+
+function TypeBadge({ item }: { item: Pick<Detail, 'kind' | 'plugin_type'> }) {
+  const { t } = useTranslation('skills');
+  return (
+    <span className="rounded-full bg-[var(--purple-subtle-background)] px-2 py-0.5 text-[11px] font-semibold text-[var(--purple-content)]">
+      {t(typeLabelKey(item))}
+    </span>
   );
 }

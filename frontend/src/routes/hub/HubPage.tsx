@@ -6,12 +6,18 @@ import { useTranslation } from 'react-i18next';
 import { ApiError, usePublicHub, type PublicHubSkillOut } from '@/api';
 import { BrandMark } from '@/components/shared';
 import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/select';
 import { CategoryGlyph, useCategoryResolver } from '@/features/skills/category';
 import {
   CategoryTabBar,
   CATEGORY_FILTER_ALL,
   CATEGORY_FILTER_UNCATEGORIZED,
 } from '@/features/skills/CategoryTabBar';
+import {
+  itemPluginType,
+  matchesKindFilter,
+  type KindFilter,
+} from '@/features/skills/pluginType';
 import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { SkillCategoryItem } from '@/api';
@@ -22,6 +28,7 @@ export function HubPage() {
   const query = usePublicHub();
   const [search, setSearch] = React.useState('');
   const [category, setCategory] = React.useState<string>(CATEGORY_FILTER_ALL);
+  const [kindFilter, setKindFilter] = React.useState<KindFilter>('all');
   const [selectedSlug, setSelectedSlug] = React.useState<string | null>(null);
 
   const items = query.data?.items ?? [];
@@ -39,7 +46,7 @@ export function HubPage() {
       (category === CATEGORY_FILTER_UNCATEGORIZED
         ? categoryMeta(s.category).unknown
         : s.category === category);
-    return hitSearch && hitCategory;
+    return hitSearch && hitCategory && matchesKindFilter(s, kindFilter);
   });
 
   const nonEmptyCategories = categories.filter((c) => items.some((s) => s.category === c.key));
@@ -76,7 +83,7 @@ export function HubPage() {
 
         {items.length > 0 && (
           <>
-            <div className="mb-3">
+            <div className="mb-3 flex flex-col gap-2 sm:flex-row">
               <div className="relative w-full sm:w-72">
                 <Search
                   className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
@@ -90,6 +97,18 @@ export function HubPage() {
                   aria-label={t('searchLabel')}
                   className="h-9 w-full rounded-lg border bg-field pl-9 pr-3 text-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring"
                 />
+              </div>
+              <div className="w-full sm:w-40">
+                <Select
+                  aria-label={t('typeFilterLabel')}
+                  value={kindFilter}
+                  onChange={(e) => setKindFilter(e.target.value as KindFilter)}
+                >
+                  <option value="all">{t('allTypes')}</option>
+                  <option value="skill">{t('typeSkill')}</option>
+                  <option value="dsh">{t('typeDsh')}</option>
+                  <option value="qbuilder">{t('typeQbuilder')}</option>
+                </Select>
               </div>
             </div>
 
@@ -166,10 +185,13 @@ function SkillCard({
       onClick={onOpen}
       className="flex min-w-0 [overflow-wrap:anywhere] flex-col gap-2.5 rounded-xl border bg-card p-[18px] text-left transition-shadow hover:shadow-elevated"
     >
-      <div className="flex items-start justify-between">
+      <div className="flex items-start justify-between gap-2">
         <CategoryGlyph category={skill.category} categories={categories} />
 
-        <VersionBadge version={skill.version} />
+        <div className="flex items-center gap-1.5">
+          {itemPluginType(skill) && <TypeBadge skill={skill} />}
+          <VersionBadge version={skill.version} />
+        </div>
       </div>
       <div className="text-[15px] font-bold text-foreground">{skill.name}</div>
       <p className="line-clamp-2 min-h-[42px] flex-1 text-[13px] leading-relaxed text-muted-foreground">
@@ -187,6 +209,17 @@ function SkillCard({
         </span>
       </div>
     </button>
+  );
+}
+
+function TypeBadge({ skill }: { skill: PublicHubSkillOut }) {
+  const { t } = useTranslation('hub');
+  const pluginType = itemPluginType(skill);
+  const key = pluginType === 'QBUILDER' ? 'typeQbuilder' : 'typeDsh';
+  return (
+    <span className="rounded-full bg-[var(--purple-subtle-background)] px-2 py-0.5 text-[11px] font-semibold text-[var(--purple-content)]">
+      {t(key)}
+    </span>
   );
 }
 
@@ -262,6 +295,11 @@ function DrawerBody({
             <VersionBadge version={skill.version} />
           </div>
           <DialogPrimitive.Description className="mt-1 text-[13px] text-muted-foreground">
+            {itemPluginType(skill) && (
+              <>
+                <TypeBadge skill={skill} /> ·{' '}
+              </>
+            )}
             {meta.label} · {t('updatedAt', { date: formatDate(skill.updated_at) })}
           </DialogPrimitive.Description>
         </div>

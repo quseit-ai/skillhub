@@ -1,6 +1,6 @@
 # SkillHub
 
-单机构自托管技能商店。团队成员可以提交技能包、审核版本、浏览说明并下载已发布的技能。前端沿用原管理端的技能库、分类筛选、详情抽屉和审核工作台。每套部署只有一套账号、技能和版本数据。
+单机构自托管技能与插件商店。团队成员可以提交技能包和插件包、审核版本、浏览说明并下载已发布的条目。前端沿用原管理端的技能库、分类筛选、详情抽屉和审核工作台。每套部署只有一套账号、技能、插件和版本数据。
 
 **商业授权与企业服务**　如需洽谈闭源集成授权、私有化部署、定制开发或技术支持，请联系项目维护者。
 
@@ -53,6 +53,15 @@ category: office
 - `name` 和 `description` 必填，版本号默认 `0.0.0`。内置分类为 `legal`、`finance`、`education`、`office`、`general`，其他值显示为未分类。
 - ZIP 上限 50 MiB，解压后最多 200 MiB、2000 个条目，`SKILL.md` 最多 1 MiB。服务检查路径、格式和完整性，不执行包内代码。发布前请人工检查脚本和敏感内容。
 - 同一标识仅原作者或管理员可以更新。管理员可在技能详情下架当前和历史版本，也可停用成员并注销其会话。
+
+## 提交插件
+
+插件与技能共用同一套提交、审核、版本和发布流程：在「提交技能」页切换到「提交插件」（或直接访问 `/console/submit?kind=plugin`），输入标识、选择分类并上传插件包，审核通过后出现在技能与插件库，插件类型由包内清单自动识别。当前支持两种插件：
+
+- **DSH 插件**：`.zip` 或 `pnpm pack` 产出的 `.tgz`，根目录（或唯一顶层目录）的 `package.json` 声明 `dsh.bundle`，或提供 Agent Plugins 1.0 的 `plugin.json`（至少包含一个 `skills/<目录>/SKILL.md` 或 `mcp.json`）。
+- **QBuilder 扩展**：`.zip`，根目录 `extension.json`（含 `id`、`name`、`description`、`version`、`author`、`assets`、`capabilities`、`permissions`、`screenshots` 等字段），或桌面端轻量导入包的运行时 `manifest.json`（`extensions` 数组/顶层数组/单条目，且只包含一个扩展）。
+
+服务端会校验清单、路径和声明的资源，剥掉 `package/` 一类外层目录或按扩展 id 归一化 QBuilder 包，并统一转换为 ZIP 存储。技能包与插件包入口不能混用，插件类型与包内清单不一致时会拒绝提交。技能与插件都支持 `GET /api/v1/skills/library?kind=plugin`、`GET /api/v1/hub/public?kind=plugin` 等按类型筛选。
 
 ## 数据与运维
 

@@ -4,6 +4,7 @@ import { useUser, Alert } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { formatDate } from '@/lib/format';
+import { itemPluginType } from '@/features/skills/pluginType';
 import { VersionDetails } from './VersionDetails';
 
 const states = {
@@ -38,6 +39,7 @@ export function MySubmissions() {
             <span className="font-semibold">
               {v.name} · v{v.version}
             </span>{' '}
+            <PluginBadge item={v} />{' '}
             <span className="ml-2 text-muted-foreground">
               {v.slug} · {formatDate(v.updated_at)}
             </span>
@@ -80,7 +82,7 @@ export function ReviewPage() {
             }
           >
             <div className="truncate text-sm font-semibold">
-              {v.name} · v{v.version}
+              {v.name} · v{v.version} <PluginBadge item={v} />
             </div>
             <div className="mt-1 truncate text-xs text-muted-foreground">
               {v.author} · {formatDate(v.updated_at)}
@@ -94,7 +96,7 @@ export function ReviewPage() {
         ) : (
           <p className="text-muted-foreground">
             {items?.length === 0
-              ? '暂无待审核技能'
+              ? '暂无待审核技能或插件'
               : id !== undefined
                 ? '所选版本已处理，请重新选择待审核技能。'
                 : '请选择待审核技能'}
@@ -125,7 +127,7 @@ function ReviewDetail({
   return (
     <div className="grid gap-4 [overflow-wrap:anywhere]">
       <h2 className="text-lg font-bold">
-        {item.name} · v{item.version}
+        {item.name} · v{item.version} <PluginBadge item={item} />
       </h2>
       <p className="text-muted-foreground">{item.description}</p>
       <VersionDetails id={item.id}>
@@ -158,5 +160,15 @@ function ReviewDetail({
         )}
       </VersionDetails>
     </div>
+  );
+}
+
+function PluginBadge({ item }: { item: Pick<Version, 'kind' | 'plugin_type'> }) {
+  const pluginType = itemPluginType(item);
+  if (!pluginType) return null;
+  return (
+    <span className="rounded-full bg-[var(--purple-subtle-background)] px-2 py-0.5 align-middle text-[11px] font-semibold text-[var(--purple-content)]">
+      {pluginType === 'QBUILDER' ? 'QBuilder 扩展' : 'DSH 插件'}
+    </span>
   );
 }

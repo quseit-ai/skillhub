@@ -3,25 +3,51 @@ import os
 from sqlite3 import IntegrityError
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Path, Request, Response
+from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from .accounts import Admin, Reviewer, User
 from .db import DB
-from .packages import CATEGORIES, MAX_BYTES, validate_package
+from .packages import CATEGORIES, KINDS, MAX_BYTES, validate_package
 
 router = APIRouter()
 SUMMARY = """v.id,v.slug,v.name,v.description,v.category,v.version,v.state,
-    strftime('%Y-%m-%dT%H:%M:%SZ',v.updated_at) updated_at,u.email author,v.author_id"""
+    v.kind,v.plugin_type,strftime('%Y-%m-%dT%H:%M:%SZ',v.updated_at) updated_at,
+    u.email author,v.author_id"""
 SOURCE = " FROM versions v JOIN users u ON v.author_id=u.id "
 
 
+def filter_kinds(kind: str | None, kinds: str | None):
+    raw = kinds if kinds not in (None, "") else kind
+    if not raw:
+        return None
+    result = []
+    for part in raw.split(","):
+        value = part.strip().upper()
+        if value not in KINDS:
+            raise HTTPException(422, "类型筛选仅支持 SKILL 或 PLUGIN")
+        if value not in result:
+            result.append(value)
+    return result
+
+
+def kind_clause(kinds):
+    if not kinds:
+        return "", ()
+    placeholders = ",".join("?" for _ in kinds)
+    return f" AND v.kind IN ({placeholders})", tuple(kinds)
+
+
 @router.get("/hub/public")
-def public_hub(db: DB):
-    rows = db.execute("""SELECT slug,name,description,category,version,
-        strftime('%Y-%m-%dT%H:%M:%SZ',updated_at) updated_at
-        FROM versions WHERE state='published' ORDER BY updated_at DESC,id DESC""")
+def public_hub(db: DB, kind: str | None = None, kinds: str | None = None):
+    clause, args = kind_clause(filter_kinds(kind, kinds))
+    rows = db.execute(
+        f"""SELECT v.slug,v.name,v.description,v.category,v.version,v.kind,v.plugin_type,
+        strftime('%Y-%m-%dT%H:%M:%SZ',v.updated_at) updated_at
+        FROM versions v WHERE v.state='published'{clause} ORDER BY v.updated_at DESC,v.id DESC""",
+        args,
+    )
     return {
         "name": os.getenv("HUB_NAME", "SkillHub"),
         "categories": [{"key": k} for k in CATEGORIES],
@@ -30,50 +56,59 @@ def public_hub(db: DB):
 
 
 @router.get("/skills/library")
-def library(db: DB, user: User):
+def library(db: DB, user: User, kind: str | None = None, kinds: str | None = None):
+    clause, args = kind_clause(filter_kinds(kind, kinds))
     return [
         dict(row)
         for row in db.execute(
-            f"SELECT {SUMMARY} {SOURCE} WHERE v.state='published' ORDER BY v.updated_at DESC,v.id DESC"
+            f"SELECT {SUMMARY} {SOURCE} WHERE v.state='published'{clause} "
+            "ORDER BY v.updated_at DESC,v.id DESC",
+            args,
         )
     ]
 
 
 @router.get("/skills/mine")
-def mine(db: DB, user: User):
+def mine(db: DB, user: User, kind: str | None = None, kinds: str | None = None):
+    clause, args = kind_clause(filter_kinds(kind, kinds))
     return [
         dict(row)
         for row in db.execute(
-            f"SELECT {SUMMARY}, v.note {SOURCE} WHERE v.author_id=? ORDER BY v.id DESC",
-            (user["id"],),
+            f"SELECT {SUMMARY}, v.note {SOURCE} WHERE v.author_id=?{clause} ORDER BY v.id DESC",
+            (user["id"], *args),
         )
     ]
 
 
 @router.get("/skills/review")
-def queue(db: DB, user: Reviewer):
+def queue(db: DB, user: Reviewer, kind: str | None = None, kinds: str | None = None):
+    clause, args = kind_clause(filter_kinds(kind, kinds))
     return [
         dict(row)
-        for row in db.execute(f"SELECT {SUMMARY} {SOURCE} WHERE v.state='pending' ORDER BY v.id")
+        for row in db.execute(
+            f"SELECT {SUMMARY} {SOURCE} WHERE v.state='pending'{clause} ORDER BY v.id", args
+        )
     ]
 
 
 @router.post("/skills/{slug}/versions", status_code=201)
 async def submit(
-    slug: Annotated[str, Path(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")],
+    slug: Annotated[str, Path(pattern=r"^[a-z0-9][a-z0-9._-]{0,63}$")],
     request: Request,
     db: DB,
     user: User,
     category: str = "",
+    kind: str | None = Query(None),
+    plugin_type: str | None = Query(None),
 ):
     if category and category not in CATEGORIES:
         raise HTTPException(422, "未知分类")
     data = bytearray()
     async for chunk in request.stream():
         if len(data) + len(chunk) > MAX_BYTES:
-            raise HTTPException(413, "ZIP 超过 50 MiB")
+            raise HTTPException(413, "包超过 50 MiB")
         data.extend(chunk)
-    package = await run_in_threadpool(validate_package, data)
+    package = await run_in_threadpool(validate_package, data, kind, plugin_type)
     if category:
         package["category"] = category
 
@@ -84,13 +119,19 @@ async def submit(
             raise HTTPException(403, "此标识已被占用，仅原作者或管理员可更新")
         try:
             row = db.execute(
-                """INSERT INTO versions(slug,version,name,description,category,author_id,state,skill_md,files,sha256,package)
-                VALUES(:slug,:version,:name,:description,:category,:author_id,'pending',:skill_md,:files,:sha256,:package)""",
-                dict(package, slug=slug, author_id=user["id"], package=data),
+                """INSERT INTO versions(slug,version,name,description,category,author_id,state,
+                skill_md,files,sha256,package,kind,plugin_type)
+                VALUES(:slug,:version,:name,:description,:category,:author_id,'pending',
+                :skill_md,:files,:sha256,:package,:kind,:plugin_type)""",
+                dict(package, slug=slug, author_id=user["id"]),
             )
         except IntegrityError:
             raise HTTPException(409, "已有版本待审或版本号重复") from None
-        return {"id": row.lastrowid}
+        return {
+            "id": row.lastrowid,
+            "kind": package["kind"],
+            "plugin_type": package["plugin_type"],
+        }
 
     return await run_in_threadpool(save)
 
