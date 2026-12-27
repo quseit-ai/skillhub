@@ -230,6 +230,28 @@ def detail(version_id: int, db: DB, user: User):
     return {**row, "files": json.loads(row["files"]), "history": [dict(r) for r in history]}
 
 
+class CategoryUpdate(BaseModel):
+    category: str = Field(min_length=1, max_length=32)
+
+
+@router.patch("/versions/{version_id}/category")
+def update_category(version_id: int, body: CategoryUpdate, db: DB, user: Admin):
+    row = db.execute("SELECT kind FROM versions WHERE id=?", (version_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "版本不存在")
+    category = body.category.strip()
+    visibility = load_hub_visibility(db)
+    configured = (
+        visibility["plugin_categories"]
+        if row["kind"] == "PLUGIN"
+        else visibility["skill_categories"]
+    )
+    if category != "uncategorized" and category not in {item["key"] for item in configured}:
+        raise HTTPException(422, "未知分类")
+    db.execute("UPDATE versions SET category=? WHERE id=?", (category, version_id))
+    return {"id": version_id, "category": category}
+
+
 @router.get("/versions/{version_id}/download")
 def download(version_id: int, db: DB, user: User):
     row = accessible(db, user, version_id, "v.package")

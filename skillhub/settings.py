@@ -12,14 +12,24 @@ from .db import DB
 router = APIRouter()
 HUB_VISIBILITY_KEY = "hub_visibility"
 HUB_VISIBILITY_DEFAULTS = {"show_skills": True, "show_plugins": True}
-DEFAULT_CATEGORIES = [
+DEFAULT_SKILL_CATEGORIES = [
     {"key": "legal", "label": "法务"},
     {"key": "finance", "label": "财务"},
     {"key": "education", "label": "教育"},
     {"key": "office", "label": "办公"},
     {"key": "general", "label": "通用"},
 ]
+DEFAULT_PLUGIN_CATEGORIES = [
+    {"key": "ui_enhancement", "label": "UI增强"},
+    {"key": "connectors", "label": "连接器"},
+    {"key": "sessions_messages", "label": "会话与消息"},
+    {"key": "tools_capabilities", "label": "工具与能力"},
+    {"key": "notifications_integrations", "label": "通知与集成"},
+    {"key": "other", "label": "其他"},
+]
+DEFAULT_CATEGORIES = DEFAULT_SKILL_CATEGORIES
 CATEGORY_KEY_RE = re.compile(r"^[a-z0-9_]{1,32}\Z")
+LEGACY_PLUGIN_CATEGORY_KEYS = ["legal", "finance", "education", "office", "general"]
 
 
 def _load_categories(value, default):
@@ -36,14 +46,24 @@ def _load_categories(value, default):
     return result
 
 
+def _plugin_categories(value):
+    if isinstance(value, list):
+        keys = [item.get("key") for item in value if isinstance(item, dict)]
+        if keys == LEGACY_PLUGIN_CATEGORY_KEYS:
+            return [dict(item) for item in DEFAULT_PLUGIN_CATEGORIES]
+    return _load_categories(value, DEFAULT_PLUGIN_CATEGORIES)
+
+
 def load_hub_visibility(db) -> dict:
     row = db.execute("SELECT value FROM settings WHERE key=?", (HUB_VISIBILITY_KEY,)).fetchone()
     stored = json.loads(row["value"]) if row else {}
     return {
         "show_skills": bool(stored.get("show_skills", HUB_VISIBILITY_DEFAULTS["show_skills"])),
         "show_plugins": bool(stored.get("show_plugins", HUB_VISIBILITY_DEFAULTS["show_plugins"])),
-        "skill_categories": _load_categories(stored.get("skill_categories"), DEFAULT_CATEGORIES),
-        "plugin_categories": _load_categories(stored.get("plugin_categories"), DEFAULT_CATEGORIES),
+        "skill_categories": _load_categories(
+            stored.get("skill_categories"), DEFAULT_SKILL_CATEGORIES
+        ),
+        "plugin_categories": _plugin_categories(stored.get("plugin_categories")),
     }
 
 

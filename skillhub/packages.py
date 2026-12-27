@@ -20,6 +20,14 @@ MAX_UNPACKED_BYTES = 200 * 1024 * 1024
 MAX_ENTRIES = 2000
 MANIFEST_BYTES = 1024 * 1024
 CATEGORIES = ("legal", "finance", "education", "office", "general")
+PLUGIN_CATEGORIES = (
+    "ui_enhancement",
+    "connectors",
+    "sessions_messages",
+    "tools_capabilities",
+    "notifications_integrations",
+    "other",
+)
 KINDS = ("SKILL", "PLUGIN")
 PLUGIN_TYPES = ("DSH", "QBUILDER")
 
@@ -655,7 +663,13 @@ def _plugin_doc(name, description, plugin_type, version, author, readme):
     return "\n".join(lines) + "\n"
 
 
-def _validate_plugin(data: bytes, requested_type, warnings: list, categories=CATEGORIES):
+def _validate_plugin(
+    data: bytes,
+    requested_type,
+    warnings: list,
+    categories=PLUGIN_CATEGORIES,
+    default_category="other",
+):
     gzip_input = data[:2] == b"\x1f\x8b"
     try:
         zip_data = _tar_to_zip(data) if gzip_input else data
@@ -781,7 +795,11 @@ def _validate_plugin(data: bytes, requested_type, warnings: list, categories=CAT
         files = file_manifest(archive)
     category = info.get("category")
     if not isinstance(category, str) or category not in categories:
-        category = "uncategorized"
+        category = (
+            default_category
+            if default_category in categories
+            else (categories[0] if categories else "uncategorized")
+        )
     return dict(
         name=info["name"],
         description=info["description"],
@@ -816,9 +834,14 @@ def normalize_kind(value, plugin_type=None):
 
 def validate_package(data: bytes, kind=None, plugin_type=None, categories=None):
     requested_kind, requested_type = normalize_kind(kind, plugin_type)
-    category_map = categories or {"SKILL": CATEGORIES, "PLUGIN": CATEGORIES}
+    category_map = categories or {"SKILL": CATEGORIES, "PLUGIN": PLUGIN_CATEGORIES}
     skill_categories = category_map.get("SKILL", CATEGORIES)
     plugin_categories = category_map.get("PLUGIN", CATEGORIES)
+    plugin_default = (
+        "other"
+        if "other" in plugin_categories
+        else (plugin_categories[0] if plugin_categories else "uncategorized")
+    )
     warnings = []
     if requested_kind == "SKILL":
         if data[:2] == b"\x1f\x8b":
@@ -829,14 +852,16 @@ def validate_package(data: bytes, kind=None, plugin_type=None, categories=None):
                 raise HTTPException(422, "这是插件包，请从提交插件入口提交")
         return _validate_skill(data, skill_categories)
     if requested_kind == "PLUGIN":
-        return _validate_plugin(data, requested_type, warnings, plugin_categories)
+        return _validate_plugin(data, requested_type, warnings, plugin_categories, plugin_default)
     if data[:2] == b"\x1f\x8b":
-        return _validate_plugin(data, requested_type, warnings, plugin_categories)
+        return _validate_plugin(data, requested_type, warnings, plugin_categories, plugin_default)
     names = _inspect_zip(data)
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         root = _wrapper_prefix(names)
         if _probe_plugin(archive, names, root) is not None:
-            return _validate_plugin(data, requested_type, warnings, plugin_categories)
+            return _validate_plugin(
+                data, requested_type, warnings, plugin_categories, plugin_default
+            )
         if _has_skill_md(names, root):
             return _validate_skill(data, skill_categories)
-    return _validate_plugin(data, requested_type, warnings, plugin_categories)
+    return _validate_plugin(data, requested_type, warnings, plugin_categories, plugin_default)
