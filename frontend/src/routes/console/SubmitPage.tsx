@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Alert } from '@/components/shared';
 import { useCategoryResolver } from '@/features/skills/category';
 import { cn } from '@/lib/utils';
-import { api, useAction } from '@/api';
+import { api, useAction, useCategories } from '@/api';
 const MAX_ZIP_BYTES = 50 * 1024 * 1024;
 type SubmitKind = 'skill' | 'plugin';
 
@@ -108,7 +108,12 @@ export function SubmitPage() {
   const [category, setCategory] = React.useState('');
   const [params, setParams] = useSearchParams();
   const kind: SubmitKind = params.get('kind') === 'plugin' ? 'plugin' : 'skill';
-  const { categories, meta } = useCategoryResolver();
+  const categoryQuery = useCategories();
+  const categories =
+    kind === 'plugin'
+      ? (categoryQuery.data?.plugin_categories ?? [])
+      : (categoryQuery.data?.skill_categories ?? []);
+  const { meta } = useCategoryResolver(categories);
   const { t } = useTranslation('skills');
   const navigate = useNavigate();
   const upload = useAction(async () => {
@@ -135,6 +140,7 @@ export function SubmitPage() {
   const switchKind = (next: SubmitKind) => {
     if (next === kind) return;
     setParams(next === 'plugin' ? { kind: 'plugin' } : {}, { replace: true });
+    setCategory('');
     pick(null);
   };
   return (

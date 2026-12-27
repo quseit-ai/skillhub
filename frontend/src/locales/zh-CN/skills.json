@@ -19,7 +19,11 @@
     "typeDsh": "DSH 插件",
     "typeQbuilder": "QBuilder 扩展",
     "submitPlugin": "提交插件",
-    "pluginBadge": "插件"
+    "pluginBadge": "插件",
+    "typePlugin": "插件",
+    "kindTabsLabel": "内容类型",
+    "noSkills": "暂无已发布的技能",
+    "noPlugins": "暂无已发布的插件"
   },
   "submit": {
     "packageLabel": "技能包（.zip）",

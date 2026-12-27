@@ -5,6 +5,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Toaster } from 'sonner';
 import { HubPage } from './routes/hub/HubPage';
+import { SkillDetailPage } from './routes/hub/SkillDetailPage';
 import { LoginPage } from './routes/public/LoginPage';
 import { RegisterPage } from './routes/public/RegisterPage';
 import { lazy, Suspense } from 'react';
@@ -17,6 +18,8 @@ createRoot(document.getElementById('root')!).render(
       <Routes>
         <Route path="/" element={<HubPage />} />
         <Route path="/hub" element={<HubPage />} />
+        <Route path="/skills/:slug" element={<SkillDetailPage />} />
+        <Route path="/plugins/:slug" element={<SkillDetailPage />} />
         <Route
           path="/login"
           element={

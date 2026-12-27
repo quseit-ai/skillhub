@@ -77,9 +77,7 @@ def _deliver(config: dict, message: EmailMessage):
     password = config["password"]
     encryption = config.get("encryption", "ssl")
     if encryption == "ssl":
-        client = smtplib.SMTP_SSL(
-            host, port, timeout=TIMEOUT, context=ssl.create_default_context()
-        )
+        client = smtplib.SMTP_SSL(host, port, timeout=TIMEOUT, context=ssl.create_default_context())
     else:
         client = smtplib.SMTP(host, port, timeout=TIMEOUT)
         if encryption == "starttls":

@@ -1,6 +1,9 @@
 import os
 import re
 import secrets
+import threading
+import time
+from collections import deque
 from hashlib import sha256
 from sqlite3 import IntegrityError, Row
 from typing import Annotated, Literal
@@ -15,6 +18,12 @@ from .db import DB, passwords
 router = APIRouter()
 COOKIE = "skillhub_session"
 TTL = 7 * 86400
+LOGIN_WINDOW = 10 * 60
+LOGIN_MAX_ACCOUNT_ATTEMPTS = 5
+LOGIN_MAX_IP_ATTEMPTS = 50
+_login_failures: dict[str, deque[float]] = {}
+_login_lock = threading.Lock()
+_DUMMY_HASH = passwords.hash("skillhub-dummy-password")
 
 
 class Credentials(BaseModel):
@@ -42,18 +51,27 @@ def digest(request: Request):
     return sha256(request.cookies.get(COOKIE, "").encode()).hexdigest()
 
 
-def require_user(request: Request, db: DB):
-    row = db.execute(
+def _session_user(request: Request, db):
+    return db.execute(
         """SELECT u.id, email, role FROM sessions s JOIN users u ON u.id=s.user_id
-                        WHERE digest=? AND expires>unixepoch() AND active=1""",
+                        WHERE digest=? AND expires>unixepoch() AND active=1 AND approved=1""",
         (digest(request),),
     ).fetchone()
+
+
+def require_user(request: Request, db: DB):
+    row = _session_user(request, db)
     if not row:
         raise HTTPException(401, "请先登录")
     return row
 
 
+def optional_user(request: Request, db: DB):
+    return _session_user(request, db)
+
+
 User = Annotated[Row, Depends(require_user)]
+OptionalUser = Annotated[Row | None, Depends(optional_user)]
 
 
 def require_admin(user: User):
@@ -74,6 +92,53 @@ def require_reviewer(user: User):
 Reviewer = Annotated[Row, Depends(require_reviewer)]
 
 
+def _login_keys(request: Request, email: str):
+    ip = request.client.host if request.client else "unknown"
+    return (
+        (f"account:{ip}|{email}", LOGIN_MAX_ACCOUNT_ATTEMPTS),
+        (f"ip:{ip}", LOGIN_MAX_IP_ATTEMPTS),
+    )
+
+
+def _recent_failures(key: str, now: float):
+    bucket = _login_failures.get(key)
+    if not bucket:
+        return 0
+    cutoff = now - LOGIN_WINDOW
+    while bucket and bucket[0] <= cutoff:
+        bucket.popleft()
+    if not bucket:
+        _login_failures.pop(key, None)
+    return len(bucket)
+
+
+def check_login_throttle(request: Request, email: str):
+    now = time.monotonic()
+    with _login_lock:
+        for key, limit in _login_keys(request, email):
+            if _recent_failures(key, now) >= limit:
+                retry_after = max(1, int(_login_failures[key][0] + LOGIN_WINDOW - now))
+                raise HTTPException(
+                    429,
+                    "登录尝试过于频繁，请稍后再试",
+                    headers={"Retry-After": str(retry_after)},
+                )
+
+
+def record_login_failure(request: Request, email: str):
+    now = time.monotonic()
+    with _login_lock:
+        for key, _ in _login_keys(request, email):
+            _recent_failures(key, now)
+            _login_failures.setdefault(key, deque()).append(now)
+
+
+def clear_login_failures(request: Request, email: str):
+    with _login_lock:
+        for key, _ in _login_keys(request, email):
+            _login_failures.pop(key, None)
+
+
 def check_password(encoded: str, password: str):
     try:
         passwords.verify(encoded, password)
@@ -82,17 +147,23 @@ def check_password(encoded: str, password: str):
 
 
 def validate_password_policy(password: str):
-    problems = [name for name, pattern in (
-        ("小写字母", r"[a-z]"),
-        ("大写字母", r"[A-Z]"),
-        ("数字", r"\d"),
-        ("符号", r"[^A-Za-z0-9]"),
-    ) if not re.search(pattern, password)]
+    problems = [
+        name
+        for name, pattern in (
+            ("小写字母", r"[a-z]"),
+            ("大写字母", r"[A-Z]"),
+            ("数字", r"\d"),
+            ("符号", r"[^A-Za-z0-9]"),
+        )
+        if not re.search(pattern, password)
+    ]
     if len(password) < 10 or problems:
         raise HTTPException(422, "密码不满足策略：≥10 位且包含大小写字母、数字与符号")
 
 
-def _schedule_mail(background_tasks: BackgroundTasks, config: dict, to: str, subject: str, body: str):
+def _schedule_mail(
+    background_tasks: BackgroundTasks, config: dict, to: str, subject: str, body: str
+):
     if mail.available(config) and to:
         background_tasks.add_task(mail.send_email, config, to, subject, body)
 
@@ -146,22 +217,28 @@ def register(body: Credentials, db: DB, background_tasks: BackgroundTasks):
                 config,
                 address,
                 f"{product} 新的注册申请待审批",
-                f"新的注册申请待审批。\n\n邮箱：{email}\n\n"
-                "请进入控制台「成员管理」审批。\n",
+                f"新的注册申请待审批。\n\n邮箱：{email}\n\n请进入控制台「成员管理」审批。\n",
             )
     return {"status": "pending", "email_notification": email_enabled}
 
 
 @router.post("/auth/login")
-def login(body: Credentials, db: DB, response: Response):
-    row = db.execute("SELECT * FROM users WHERE email=?", (body.email.lower(),)).fetchone()
-    if not row:
+def login(body: Credentials, request: Request, db: DB, response: Response):
+    email = body.email.lower()
+    check_login_throttle(request, email)
+    row = db.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
+    encoded = row["password_hash"] if row else _DUMMY_HASH
+    try:
+        passwords.verify(encoded, body.password)
+    except VerifyMismatchError:
+        record_login_failure(request, email)
+        raise HTTPException(401, "邮箱或密码错误") from None
+    if not row or not row["active"]:
+        record_login_failure(request, email)
         raise HTTPException(401, "邮箱或密码错误")
-    check_password(row["password_hash"], body.password)
     if not row["approved"]:
         raise HTTPException(403, "账号待管理员审核，批准后方可登录")
-    if not row["active"]:
-        raise HTTPException(401, "邮箱或密码错误")
+    clear_login_failures(request, email)
     token = secrets.token_urlsafe(32)
     db.execute("DELETE FROM sessions WHERE expires<=unixepoch()")
     db.execute(
@@ -254,9 +331,7 @@ def update_member(
 
 
 @router.delete("/members/{member_id}")
-def reject_member(
-    member_id: int, db: DB, user: Admin, background_tasks: BackgroundTasks
-):
+def reject_member(member_id: int, db: DB, user: Admin, background_tasks: BackgroundTasks):
     target = db.execute(
         "SELECT email FROM users WHERE id=? AND approved=0 AND role!='admin'", (member_id,)
     ).fetchone()

@@ -4,6 +4,7 @@ import json
 import tarfile
 from contextlib import closing
 from io import BytesIO
+from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
@@ -48,6 +49,17 @@ def test_console_redirect():
         response = client.get(url, follow_redirects=False)
         assert response.is_redirect
         assert response.headers["location"] == "/console/skills"
+
+
+def test_spa_detail_routes():
+    index = Path(__file__).resolve().parents[1] / "frontend" / "dist" / "index.html"
+    if not index.is_file():
+        pytest.skip("frontend build not available")
+    client = TestClient(app)
+    for url in ("/skills/demo", "/plugins/demo"):
+        response = client.get(url)
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/html")
 
 
 def test_complete_manifest_on_submit_and_upgrade(clients):
@@ -115,6 +127,195 @@ def test_release_cycle(clients):
     assert guest.get(public).json()["items"] == []
 
 
+def test_hub_visibility_settings(clients):
+    admin, author = clients
+    guest = TestClient(app)
+    assert author.get(API + "/settings/hub").status_code == 403
+    defaults = admin.get(API + "/settings/hub").json()
+    assert defaults["show_skills"] is True and defaults["show_plugins"] is True
+    assert [item["key"] for item in defaults["skill_categories"]] == [
+        "legal",
+        "finance",
+        "education",
+        "office",
+        "general",
+    ]
+    assert [item["key"] for item in defaults["plugin_categories"]] == [
+        "legal",
+        "finance",
+        "education",
+        "office",
+        "general",
+    ]
+    skill_id = author.post(API + "/skills/demo/versions", content=package()).json()["id"]
+    assert (
+        admin.post(f"{API}/versions/{skill_id}/review", json={"action": "approve"}).status_code
+        == 200
+    )
+    plugin_data = tgz_bytes(
+        {
+            "package/package.json": json.dumps(DSH_BUNDLE),
+            "package/skills/greet/SKILL.md": DSH_SKILL,
+        }
+    )
+    plugin_id = author.post(API + "/skills/dsh-greet/versions", content=plugin_data).json()["id"]
+    assert (
+        admin.post(f"{API}/versions/{plugin_id}/review", json={"action": "approve"}).status_code
+        == 200
+    )
+    public = guest.get(API + "/hub/public").json()
+    assert public["show_skills"] is True and public["show_plugins"] is True
+    assert {item["kind"] for item in public["items"]} == {"SKILL", "PLUGIN"}
+    detail = guest.get(API + "/hub/public/demo")
+    assert detail.status_code == 200
+    assert detail.json()["slug"] == "demo"
+    assert detail.json()["content_available"] is False
+    assert "skill_md" not in detail.json() and "files" not in detail.json()
+    private = author.get(API + "/hub/public/demo")
+    assert private.status_code == 200
+    assert private.json()["content_available"] is True
+    assert "# Private" in private.json()["skill_md"]
+    assert private.json()["files"]
+    assert guest.get(API + "/hub/public/missing").status_code == 404
+
+    saved = admin.put(API + "/settings/hub", json={"show_skills": False, "show_plugins": True})
+    assert saved.status_code == 200
+    assert saved.json()["show_skills"] is False and saved.json()["show_plugins"] is True
+    public = guest.get(API + "/hub/public").json()
+    assert public["show_skills"] is False and public["show_plugins"] is True
+    assert [item["kind"] for item in public["items"]] == ["PLUGIN"]
+    assert guest.get(API + "/hub/public?kind=skill").json()["items"] == []
+    assert guest.get(API + "/hub/public?kind=plugin").json()["items"][0]["slug"] == "dsh-greet"
+    assert guest.get(API + "/hub/public/demo").status_code == 404
+    assert guest.get(API + "/hub/public/dsh-greet").status_code == 200
+
+    assert (
+        admin.put(
+            API + "/settings/hub", json={"show_skills": False, "show_plugins": False}
+        ).status_code
+        == 200
+    )
+    assert guest.get(API + "/hub/public").json()["items"] == []
+    assert guest.get(API + "/hub/public?kinds=SKILL,PLUGIN").json()["items"] == []
+    assert guest.get(API + "/hub/public/demo").status_code == 404
+    assert guest.get(API + "/hub/public/dsh-greet").status_code == 404
+
+    assert (
+        admin.put(
+            API + "/settings/hub", json={"show_skills": True, "show_plugins": False}
+        ).status_code
+        == 200
+    )
+    public = guest.get(API + "/hub/public").json()
+    assert [item["kind"] for item in public["items"]] == ["SKILL"]
+    assert guest.get(API + "/hub/public?kind=plugin").json()["items"] == []
+    assert guest.get(API + "/hub/public/demo").status_code == 200
+    assert guest.get(API + "/hub/public/dsh-greet").status_code == 404
+
+
+def test_custom_categories_per_kind(clients):
+    admin, author = clients
+    guest = TestClient(app)
+    skill_categories = [{"key": "custom_skill", "label": "自定义技能"}]
+    plugin_categories = [{"key": "custom_plugin", "label": "自定义插件"}]
+    saved = admin.put(
+        API + "/settings/hub",
+        json={
+            "show_skills": True,
+            "show_plugins": True,
+            "skill_categories": skill_categories,
+            "plugin_categories": plugin_categories,
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["skill_categories"] == skill_categories
+    assert saved.json()["plugin_categories"] == plugin_categories
+    assert guest.get(API + "/categories").json() == {
+        "skill_categories": skill_categories,
+        "plugin_categories": plugin_categories,
+    }
+    public = guest.get(API + "/hub/public").json()
+    assert public["skill_categories"] == skill_categories
+    assert public["plugin_categories"] == plugin_categories
+    assert public["categories"] == skill_categories + plugin_categories
+
+    assert (
+        admin.put(
+            API + "/settings/hub",
+            json={
+                "show_skills": True,
+                "show_plugins": True,
+                "skill_categories": [{"key": "Bad Key", "label": "x"}],
+            },
+        ).status_code
+        == 422
+    )
+    assert (
+        admin.put(
+            API + "/settings/hub",
+            json={
+                "show_skills": True,
+                "show_plugins": True,
+                "plugin_categories": [{"key": "uncategorized", "label": "x"}],
+            },
+        ).status_code
+        == 422
+    )
+    assert (
+        admin.put(
+            API + "/settings/hub",
+            json={
+                "show_skills": True,
+                "show_plugins": True,
+                "skill_categories": [
+                    {"key": "dup", "label": "a"},
+                    {"key": "dup", "label": "b"},
+                ],
+            },
+        ).status_code
+        == 422
+    )
+
+    assert (
+        author.post(
+            API + "/skills/custom-skill/versions?category=custom_plugin",
+            content=package(),
+        ).status_code
+        == 422
+    )
+    created = author.post(
+        API + "/skills/custom-skill/versions?category=custom_skill",
+        content=package(),
+    )
+    assert created.status_code == 201, created.text
+    assert author.get(f"{API}/versions/{created.json()['id']}").json()["category"] == "custom_skill"
+    fallback = author.post(API + "/skills/fallback-skill/versions", content=package())
+    assert fallback.status_code == 201
+    assert (
+        author.get(f"{API}/versions/{fallback.json()['id']}").json()["category"] == "uncategorized"
+    )
+
+    plugin_data = tgz_bytes(
+        {
+            "package/package.json": json.dumps(DSH_BUNDLE),
+            "package/skills/greet/SKILL.md": DSH_SKILL,
+        }
+    )
+    assert (
+        author.post(
+            API + "/skills/custom-plugin/versions?category=custom_skill",
+            content=plugin_data,
+        ).status_code
+        == 422
+    )
+    plugin = author.post(
+        API + "/skills/custom-plugin/versions?category=custom_plugin",
+        content=plugin_data,
+    )
+    assert plugin.status_code == 201, plugin.text
+    assert author.get(f"{API}/versions/{plugin.json()['id']}").json()["category"] == "custom_plugin"
+
+
 def test_roles_and_revocation(clients):
     admin, author = clients
     assert author.get(API + "/members").status_code == 403
@@ -139,6 +340,17 @@ def test_invalid_packages(clients):
     for data in [b"not zip", package(extra="../outside"), package("invalid")]:
         assert admin.post(API + "/skills/demo/versions", content=data).status_code == 422
     assert admin.get(API + "/skills/review").json() == []
+
+
+def test_login_rate_limit(clients):
+    credentials = {"email": "throttle@example.com", "password": "Throttle-pass-123"}
+    wrong = {**credentials, "password": "Wrong-password-123"}
+    with TestClient(app, headers=HEADERS) as client:
+        for _ in range(5):
+            assert client.post(API + "/auth/login", json=wrong).status_code == 401
+        blocked = client.post(API + "/auth/login", json=credentials)
+        assert blocked.status_code == 429
+        assert blocked.headers["Retry-After"].isdigit()
 
 
 def test_registration_requires_admin_approval(clients):
