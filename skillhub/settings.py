@@ -173,8 +173,8 @@ class CategoryItem(BaseModel):
 
 
 class HubVisibilityIn(BaseModel):
-    show_skills: bool = True
-    show_plugins: bool = True
+    show_skills: bool | None = None
+    show_plugins: bool | None = None
     skill_categories: list[CategoryItem] | None = None
     plugin_categories: list[CategoryItem] | None = None
 
@@ -216,8 +216,12 @@ def get_hub_visibility(db: DB, user: Admin):
 def update_hub_visibility(body: HubVisibilityIn, db: DB, user: Admin):
     current = load_hub_visibility(db)
     config = {
-        "show_skills": body.show_skills,
-        "show_plugins": body.show_plugins,
+        "show_skills": (
+            body.show_skills if body.show_skills is not None else current["show_skills"]
+        ),
+        "show_plugins": (
+            body.show_plugins if body.show_plugins is not None else current["show_plugins"]
+        ),
         "skill_categories": (
             _validate_categories(body.skill_categories, "技能类别")
             if body.skill_categories is not None
