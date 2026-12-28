@@ -109,10 +109,13 @@ export function SubmitPage() {
   const [params, setParams] = useSearchParams();
   const kind: SubmitKind = params.get('kind') === 'plugin' ? 'plugin' : 'skill';
   const categoryQuery = useCategories();
+  const pluginCategories = categoryQuery.data?.plugin_categories ?? [];
   const categories =
-    kind === 'plugin'
-      ? (categoryQuery.data?.plugin_categories ?? [])
-      : (categoryQuery.data?.skill_categories ?? []);
+    kind === 'plugin' ? pluginCategories : (categoryQuery.data?.skill_categories ?? []);
+  const defaultPluginCategory = pluginCategories.some((c) => c.key === 'other')
+    ? 'other'
+    : (pluginCategories[0]?.key ?? '');
+  const effectiveCategory = kind === 'plugin' && !category ? defaultPluginCategory : category;
   const { meta } = useCategoryResolver(categories);
   const { t } = useTranslation('skills');
   const navigate = useNavigate();
@@ -121,7 +124,7 @@ export function SubmitPage() {
       '/skills/' +
         slug +
         '/versions?category=' +
-        encodeURIComponent(category) +
+        encodeURIComponent(effectiveCategory) +
         '&kind=' +
         kind,
       'POST',
@@ -194,8 +197,8 @@ export function SubmitPage() {
           />
           <label className="grid gap-2">
             分类
-            <Select value={category} onChange={(e) => setCategory(e.target.value)}>
-              <option value="">沿用包内分类</option>
+            <Select value={effectiveCategory} onChange={(e) => setCategory(e.target.value)}>
+              {kind !== 'plugin' && <option value="">沿用包内分类</option>}
               {categories.map((c) => (
                 <option key={c.key} value={c.key}>
                   {meta(c.key).label}

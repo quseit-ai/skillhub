@@ -9,7 +9,7 @@ import {
   ShieldCheck,
   LogOut,
   UploadCloud,
-  Mail,
+  Settings,
   Eye,
 } from 'lucide-react';
 import { useData, api, type User } from '@/api';
@@ -111,7 +111,7 @@ export default function Console() {
     },
     {
       path: 'visibility',
-      label: '展示设置',
+      label: '类别设置',
       icon: Eye,
       group: '管理',
       page: <VisibilitySettingsPage />,
@@ -119,8 +119,8 @@ export default function Console() {
     },
     {
       path: 'email',
-      label: '邮件设置',
-      icon: Mail,
+      label: '系统设置',
+      icon: Settings,
       group: '管理',
       page: <EmailSettingsPage />,
       hidden: user.role !== 'admin',

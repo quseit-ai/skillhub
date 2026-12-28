@@ -141,11 +141,12 @@ def test_hub_visibility_settings(clients):
         "general",
     ]
     assert [item["key"] for item in defaults["plugin_categories"]] == [
-        "legal",
-        "finance",
-        "education",
-        "office",
-        "general",
+        "ui_enhancement",
+        "connectors",
+        "sessions_messages",
+        "tools_capabilities",
+        "notifications_integrations",
+        "other",
     ]
     skill_id = author.post(API + "/skills/demo/versions", content=package()).json()["id"]
     assert (
@@ -166,6 +167,7 @@ def test_hub_visibility_settings(clients):
     public = guest.get(API + "/hub/public").json()
     assert public["show_skills"] is True and public["show_plugins"] is True
     assert {item["kind"] for item in public["items"]} == {"SKILL", "PLUGIN"}
+    assert author.get(f"{API}/versions/{plugin_id}").json()["category"] == "other"
     detail = guest.get(API + "/hub/public/demo")
     assert detail.status_code == 200
     assert detail.json()["slug"] == "demo"
@@ -313,7 +315,28 @@ def test_custom_categories_per_kind(clients):
         content=plugin_data,
     )
     assert plugin.status_code == 201, plugin.text
-    assert author.get(f"{API}/versions/{plugin.json()['id']}").json()["category"] == "custom_plugin"
+    plugin_id = plugin.json()["id"]
+    assert author.get(f"{API}/versions/{plugin_id}").json()["category"] == "custom_plugin"
+
+    skill_id = created.json()["id"]
+    skill_url = f"{API}/versions/{skill_id}/category"
+    assert author.patch(skill_url, json={"category": "custom_skill"}).status_code == 403
+    assert admin.patch(skill_url, json={"category": "custom_plugin"}).status_code == 422
+    assert admin.patch(skill_url, json={"category": "custom_skill"}).json() == {
+        "id": skill_id,
+        "category": "custom_skill",
+    }
+    assert admin.patch(skill_url, json={"category": "uncategorized"}).status_code == 200
+    assert author.get(f"{API}/versions/{skill_id}").json()["category"] == "uncategorized"
+
+    plugin_url = f"{API}/versions/{plugin_id}/category"
+    assert admin.patch(plugin_url, json={"category": "custom_skill"}).status_code == 422
+    assert admin.patch(plugin_url, json={"category": "custom_plugin"}).status_code == 200
+    assert author.get(f"{API}/versions/{plugin_id}").json()["category"] == "custom_plugin"
+    assert (
+        admin.patch(f"{API}/versions/99999/category", json={"category": "custom_skill"}).status_code
+        == 404
+    )
 
 
 def test_roles_and_revocation(clients):

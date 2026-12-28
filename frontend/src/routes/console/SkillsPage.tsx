@@ -2,10 +2,19 @@ import * as React from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { List, LayoutGrid, Loader2, Upload, X } from 'lucide-react';
+import { Eye, List, LayoutGrid, Loader2, Pencil, Upload, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { useCategories, useList, type Version } from '@/api';
+import { Select } from '@/components/ui/select';
+import { Alert, useUser } from '@/components/shared';
+import {
+  api,
+  useAction,
+  useCategories,
+  useList,
+  type SkillCategoryItem,
+  type Version,
+} from '@/api';
 import { cn } from '@/lib/utils';
 import { CategoryGlyph, useCategoryResolver } from '@/features/skills/category';
 import {
@@ -23,17 +32,19 @@ export function SkillsPage() {
 
   const [category, setCategory] = React.useState<string>(CATEGORY_FILTER_ALL);
   const [kindTab, setKindTab] = React.useState<'skill' | 'plugin'>('skill');
+  const user = useUser();
   const categoryQuery = useCategories();
-  const categories =
-    kindTab === 'plugin'
-      ? (categoryQuery.data?.plugin_categories ?? [])
-      : (categoryQuery.data?.skill_categories ?? []);
+  const skillCategories = categoryQuery.data?.skill_categories ?? [];
+  const pluginCategories = categoryQuery.data?.plugin_categories ?? [];
+  const categories = kindTab === 'plugin' ? pluginCategories : skillCategories;
   const { meta: categoryMeta } = useCategoryResolver(categories);
   const [view, setView] = React.useState<'grid' | 'list'>('grid');
   const [selectedId, setSelectedId] = React.useState<number | null>(null);
 
   const items = query.data ?? [];
   const selected = items.find((s) => s.id === selectedId) ?? null;
+  const selectedCategories =
+    selected && itemKind(selected) === 'PLUGIN' ? pluginCategories : skillCategories;
   const tabItems = items.filter((s) =>
     kindTab === 'plugin' ? itemKind(s) === 'PLUGIN' : itemKind(s) === 'SKILL'
   );
@@ -268,7 +279,7 @@ export function SkillsPage() {
                   <CategoryGlyph
                     category={selected.category}
                     size={44}
-                    categories={categories}
+                    categories={selectedCategories}
                   />
                   <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                     <Dialog.Title className="text-lg font-extrabold">
@@ -285,6 +296,25 @@ export function SkillsPage() {
                   </div>
                 </div>
                 <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-6">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button asChild variant="outline" size="sm">
+                      <Link
+                        to={`/${itemKind(selected) === 'PLUGIN' ? 'plugins' : 'skills'}/${encodeURIComponent(selected.slug)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <Eye />
+                        预览
+                      </Link>
+                    </Button>
+                    {user.role === 'admin' && (
+                      <AdminCategoryEditor
+                        key={selected.id}
+                        item={selected}
+                        categories={selectedCategories}
+                      />
+                    )}
+                  </div>
                   <p className="break-words text-[13px] leading-relaxed text-muted-foreground">
                     {selected.description}
                   </p>
@@ -298,6 +328,77 @@ export function SkillsPage() {
     </div>
   );
 }
+function AdminCategoryEditor({
+  item,
+  categories,
+}: {
+  item: Version;
+  categories: SkillCategoryItem[];
+}) {
+  const { t } = useTranslation('skills');
+  const { meta } = useCategoryResolver(categories);
+  const [editing, setEditing] = React.useState(false);
+  const [value, setValue] = React.useState(item.category);
+  const update = useAction(
+    (category: string) => api('/versions/' + item.id + '/category', 'PATCH', { category }),
+    t('library.categoryUpdated')
+  );
+  React.useEffect(() => {
+    setValue(item.category);
+  }, [item.category]);
+  if (!editing) {
+    return (
+      <Button type="button" variant="outline" size="sm" onClick={() => setEditing(true)}>
+        <Pencil />
+        编辑栏目
+      </Button>
+    );
+  }
+  const hasCurrent = categories.some((c) => c.key === item.category);
+  return (
+    <form
+      className="grid w-full gap-2 rounded-lg border p-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        await update.mutateAsync(value);
+        setEditing(false);
+      }}
+    >
+      <label className="grid gap-1">
+        <span className="text-xs font-medium">栏目</span>
+        <Select value={value} onChange={(e) => setValue(e.target.value)}>
+          {!hasCurrent && item.category !== 'uncategorized' && (
+            <option value={item.category}>{meta(item.category).label}</option>
+          )}
+          {categories.map((c) => (
+            <option key={c.key} value={c.key}>
+              {meta(c.key).label}
+            </option>
+          ))}
+          <option value="uncategorized">未分类</option>
+        </Select>
+      </label>
+      <Alert error={update.error} />
+      <div className="flex items-center gap-2">
+        <Button size="sm" disabled={update.isPending}>
+          {update.isPending ? '保存中…' : '保存'}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            setValue(item.category);
+            setEditing(false);
+          }}
+        >
+          取消
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 function ViewToggle({
   active,
   onClick,

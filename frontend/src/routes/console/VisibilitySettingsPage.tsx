@@ -14,8 +14,6 @@ interface CategoryItem {
 }
 
 interface HubVisibility {
-  show_skills: boolean;
-  show_plugins: boolean;
   skill_categories: CategoryItem[];
   plugin_categories: CategoryItem[];
 }
@@ -89,15 +87,11 @@ function CategoryEditor({
 export function VisibilitySettingsPage() {
   const { data, error } = useData<HubVisibility>('/settings/hub');
   const client = useQueryClient();
-  const [showSkills, setShowSkills] = useState(true);
-  const [showPlugins, setShowPlugins] = useState(true);
   const [skillCategories, setSkillCategories] = useState<CategoryItem[]>([]);
   const [pluginCategories, setPluginCategories] = useState<CategoryItem[]>([]);
 
   useEffect(() => {
     if (!data) return;
-    setShowSkills(data.show_skills);
-    setShowPlugins(data.show_plugins);
     setSkillCategories(data.skill_categories);
     setPluginCategories(data.plugin_categories);
   }, [data]);
@@ -105,23 +99,21 @@ export function VisibilitySettingsPage() {
   const save = useMutation({
     mutationFn: () =>
       api('/settings/hub', 'PUT', {
-        show_skills: showSkills,
-        show_plugins: showPlugins,
         skill_categories: skillCategories,
         plugin_categories: pluginCategories,
       }),
     onSuccess: async () => {
       await client.invalidateQueries();
-      toast.success('展示设置已保存');
+      toast.success('类别设置已保存');
     },
   });
 
   return (
     <div className="mx-auto grid max-w-2xl gap-4">
       <div>
-        <CardTitle>展示设置</CardTitle>
+        <CardTitle>类别设置</CardTitle>
         <p className="mt-1 text-xs text-muted-foreground">
-          控制首页是否对外展示本机构已发布的技能和插件，并分别管理技能与插件的分类。
+          分别管理技能与插件的分类，用于提交、筛选和首页展示。
         </p>
       </div>
       <Alert error={error || save.error} />
@@ -132,34 +124,6 @@ export function VisibilitySettingsPage() {
           save.mutate();
         }}
       >
-        <label className="flex items-start gap-3 rounded-lg border p-4">
-          <input
-            type="checkbox"
-            className="mt-0.5"
-            checked={showSkills}
-            onChange={(e) => setShowSkills(e.target.checked)}
-          />
-          <span>
-            <span className="block text-sm font-medium">对外展示技能</span>
-            <span className="mt-1 block text-xs text-muted-foreground">
-              关闭后，首页不展示任何已发布的技能。
-            </span>
-          </span>
-        </label>
-        <label className="flex items-start gap-3 rounded-lg border p-4">
-          <input
-            type="checkbox"
-            className="mt-0.5"
-            checked={showPlugins}
-            onChange={(e) => setShowPlugins(e.target.checked)}
-          />
-          <span>
-            <span className="block text-sm font-medium">对外展示插件</span>
-            <span className="mt-1 block text-xs text-muted-foreground">
-              关闭后，首页不展示任何已发布的 DSH 插件或 QBuilder 扩展。
-            </span>
-          </span>
-        </label>
         <CategoryEditor
           title="技能类别"
           description="用于技能提交、筛选和首页展示。标识仅支持小写字母、数字和下划线，且不能使用 uncategorized。"
